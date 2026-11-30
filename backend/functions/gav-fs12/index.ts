@@ -59,7 +59,7 @@ async function pageDocuments(companyId:string,years:number[]){
  const docs:any[]=[];
  for(let page=0;page<20;page++){
   const batch=checked(await db.from("gav_documents")
-   .select("id,file_name,mime_type,relative_path,category,year,month,review_status")
+   .select("id,file_name,mime_type,relative_path,category,year,month,review_status,drive_modified_at")
    .eq("company_id",companyId).in("year",years)
    .in("category",["FOLHA","GUIAS_IMPOSTOS"])
    .range(page*500,page*500+499).order("id"));
@@ -129,18 +129,81 @@ Deno.serve(async(req:Request)=>{
      const november=String(doc.year)+"-11";
      const target=manifest[december]?december:(manifest[november]?november:"");
      if(target&&doc.mime_type==="application/pdf"&&manifest[target].additional13.length<30)
-      manifest[target].additional13.push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month});
+      manifest[target].additional13.push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month,modifiedAt:doc.drive_modified_at});
      continue;
     }
     const type=kind(doc);
     if(!type||!manifest[dateKey]||manifest[dateKey][type].length>=30)continue;
-    manifest[dateKey][type].push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month});
+    manifest[dateKey][type].push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month,modifiedAt:doc.drive_modified_at});
    }
    const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",[2025,2026]));
+   const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",[2025,2026]));
+   const extracted=new Map(extracts.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
    return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
-    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key]})),
+    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null})),
     totalCents:totalCents(saved,months),
-    note:"A classificação identifica arquivos, não comprova pagamentos. A aprovação depende de conferência documental."});
+    note:"Os valores extraídos automaticamente não são cálculos FS12 aprovados e não comprovam pagamento."});
+  }
+  if(action==="saveExtractionBatch"){
+   const rows=body.rows;
+   if(!Array.isArray(rows)||!rows.length||rows.length>12)deny("Lote de extrações inválido.",400);
+   const allowed=["vencimentosCents","baseFgtsCents","baseInssEmpCents","baseInssFuncCents",
+    "fgtsCalculadoCents","liquidoCents"];
+   const safeTotals=(data:any,fields:string[])=>{
+    if(!data||typeof data!=="object"||Array.isArray(data))return {};
+    const result:Record<string,number|null>={};
+    for(const field of fields){
+     if(!Object.hasOwn(data,field))continue;
+     const v=data[field];
+     if(v!==null&&(!Number.isSafeInteger(v)||v<0||v>999999999999))
+      deny("Valor extraído inválido.",400);
+     result[field]=v;
+    }
+    return result;
+   };
+   const statuses=["OK","NO_TOTAL","ERROR","NO_FILE"];
+   const normalized:any[]=[];
+   const ids:string[]=[];
+   const seen=new Set<string>();
+   for(const item of rows){
+    const y=Number(item.year),m=Number(item.month);
+    const key=y+"-"+String(m).padStart(2,"0");
+    if(!keys.has(key)||seen.has(key))deny("Competência duplicada ou fora do período.",400);
+    seen.add(key);
+    if(!statuses.includes(item.reportStatus)||!statuses.includes(item.fgtsStatus))
+     deny("Status da leitura inválido.",400);
+    const reportId=item.reportDocumentId||null,fgtsId=item.fgtsDocumentId||null;
+    for(const id of [reportId,fgtsId]){
+     if(id!==null&&(!/^[a-f0-9-]{36}$/i.test(String(id))))deny("Identificador de PDF inválido.",400);
+     if(id)ids.push(id);
+    }
+    if(item.reportStatus==="OK"&&!reportId||item.fgtsStatus==="OK"&&!fgtsId)
+     deny("Leitura sem documento de origem.",400);
+    const reportReason=String(item.reportReason||"").slice(0,500);
+    const fgtsReason=String(item.fgtsReason||"").slice(0,500);
+    normalized.push({company_id:companyId,year:y,month:m,report_document_id:reportId,
+     report_status:item.reportStatus,report_totals:safeTotals(item.reportTotals,allowed),
+     report_reason:reportReason,fgts_document_id:fgtsId,fgts_status:item.fgtsStatus,
+     fgts_totals:safeTotals(item.fgtsTotals,["fgtsGuiaCents"]),
+     fgts_reason:fgtsReason,extractor_version:1,updated_by:user.id,updated_at:new Date().toISOString()});
+   }
+   const unique=[...new Set(ids)];
+   const documents=unique.length?checked(await db.from("gav_documents")
+    .select("id,company_id,year,month,mime_type,drive_modified_at")
+    .eq("company_id",companyId).in("id",unique)):[];
+   for(const row of normalized){
+    for(const which of ["report","fgts"]){
+     const id=row[which+"_document_id"];
+     if(!id){row[which+"_modified_at"]=null;continue;}
+     const doc=documents.find((d:any)=>d.id===id);
+     if(!doc||doc.year!==row.year||doc.month!==row.month||doc.mime_type!=="application/pdf")
+      deny("Arquivo inválido ou de outra competência.",403);
+     row[which+"_modified_at"]=doc.drive_modified_at||null;
+    }
+   }
+   checked(await db.from("gav_fs12_extractions")
+    .upsert(normalized,{onConflict:"company_id,year,month"}).select("company_id"));
+   return reply({ok:true,saved:normalized.length});
   }
   if(action==="save"){
    const y=Number(body.year),m=Number(body.month),key=y+"-"+String(m).padStart(2,"0");
