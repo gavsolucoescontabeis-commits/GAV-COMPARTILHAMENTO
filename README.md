@@ -273,3 +273,15 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - **Bloqueio atual conhecido:** Google OAuth reportou `invalid_grant` na v0.13.35. Leitura original de PDFs depende de nova autorização pela GAV; o inventário permanece consultável.
 - Não altera documentos, permissões, sincronização, relatórios, clientes nem configurações de escritórios. Nenhuma transmissão ao PGDAS-D.
 
+
+
+## v0.13.37 — Leitura automática da FS12 e quadro único dos 12 meses (30/11/2026)
+
+- A interface administrativa FS12 passa a mostrar **12 competências e valores extraídos automaticamente em uma tabela**, sem exigir abrir ou digitar os PDFs um por um. O usuário escolhe escritório, empresa e PA; a primeira consulta lê em lote os documentos indexados e salva **extratos preliminares** para futuras consultas.
+- PA 11/2026 utiliza 11/2025 a 10/2026; PA 12/2026 utiliza 12/2025 a 11/2026. Os documentos da competência 13º aparecem como evidências auxiliares, **sem somá-los automaticamente enquanto o critério de rubricas não for homologado**.
+- Campos exibidos: **Total de vencimentos** do resumo geral da folha, **base de FGTS**, **base de INSS da empresa**, **FGTS calculado na folha**, **valor do FGTS da guia**; somatório de cada coluna no intervalo com indicação de quantos dos doze meses foram encontrados.
+- **Não é FS12 fiscal aprovada**: remuneração efetivamente paga pode diferir de vencimentos e bases; guia do FGTS não comprova pagamento; **CPP e total FS12 ficam “a definir” até confirmação legal**, especialmente nos casos com retenções, PER/DCOMP e CPP no DAS.
+- O parser de folha privilegia o **último resumo geral do arquivo**, ignorando totais individuais e de alocações das páginas anteriores. A diferença entre FGTS calculado e FGTS da guia é sinalizada. Extração sem resumo legível ou arquivo ausente fica pendente; o sistema nunca supõe zero.
+- Novos arquivos: `fs12-extract.js` (parser puro e testável), `scripts/test_fs12_extraction.mjs` (testes de regressão com dados fictícios). O GitHub Actions verifica o parser, o portal e publica o extrator.
+- Nova tabela `gav_fs12_extractions` privada e endpoint `gav-fs12.saveExtractionBatch` autenticado. Não modifica a tabela de valores homologados `gav_fs12_monthly` e não altera o processamento do cliente.
+- A leitura em lote usa o endpoint PDF já autorizado do portal; **se OAuth do Drive estiver expirado, aparece aviso e não inventa números**. Reprocessamento permite atualizar 12 meses quando novos arquivos são sincronizados.
