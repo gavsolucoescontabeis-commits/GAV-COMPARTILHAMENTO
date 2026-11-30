@@ -43,14 +43,13 @@ export function parseFolha(pages){
 }
 export function parseFgts(pages){
  const flat=(pages||[]).flatMap(p=>(p.lines||[]).map(x=>normalize(x)));
- const line=flat.filter(s=>/\bTOTAL FGTS\s*:/.test(s)).at(-1)||
-  flat.filter(s=>/\bTOTAL DA GUIA\s*:/.test(s)).at(-1);
+ // Não usar "Total da Guia" como FGTS: pode incluir consignado.
+ const line=flat.filter(s=>/\bTOTAL FGTS\s*:/.test(s)).at(-1);
  if(!line)return {status:"NO_TOTAL",totals:{},reason:"Total de FGTS não localizado na guia."};
  const list=amounts(line);
  if(!list.length)return {status:"NO_TOTAL",totals:{},reason:"Sem valor monetário legível na guia."};
  return {status:"OK",totals:{fgtsGuiaCents:list.at(-1)},
-  reason:/\bTOTAL FGTS\s*:/.test(line)?"Total FGTS (guia emitida; pagamento não comprovado).":
-   "Total da guia; conferir se inclui consignado ou outras parcelas."};
+  reason:"Total FGTS (guia emitida; pagamento não comprovado)."};
 }
 export function parseDctf(pages){
  const lines=(pages||[]).flatMap(p=>(p.lines||[]).map(normalize));
