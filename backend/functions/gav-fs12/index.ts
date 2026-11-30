@@ -27,12 +27,13 @@ function periods(pa:string){
 function normalize(value:unknown){
  return String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
 }
-function kind(doc:any):"report"|"darf"|"fgts"|null{
+function kind(doc:any):"report"|"darf"|"fgts"|"dctf"|null{
  if(doc.mime_type!=="application/pdf")return null;
  const name=normalize(doc.file_name),path=normalize(doc.relative_path);
  if(/\b(RESCISAO|RESCISORIO|FERIAS|ADMISSAO|PARCELAMENTO|ATRASO|MULTA|CONSIGNADO)\b/.test(name))return null;
  if(/\b(RES|RESCISOES|FER|FERIAS|ADM|ADMISSOES)\b/.test(path))return null;
- if(/\b(DARF|DCTFWEB|DCTF WEB|GPS)\b/.test(name)&&
+ if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO CREDITOS|RESUMO DEBITOS|TOTAL CONTRIB)\b/.test(name))return "dctf";
+ if(/\b(DARF|GPS)\b/.test(name)&&
    /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
  if(/\b(FGTS|GRF)\b/.test(name)&&!/\b(RELATORIO|EXTRATO|RESUMO|ANALITICO|RECIBO)\b/.test(name))return "fgts";
  if(doc.category==="FOLHA"&&/\b(FOLHA)\b/.test(name)&&
@@ -117,7 +118,7 @@ Deno.serve(async(req:Request)=>{
    const all=await pageDocuments(companyId,[2025,2026]);
    const eligible=new Set([...keys,...months.map(m=>String(m.year)+"-13")]);
    const manifest:any={};
-   for(const p of months)manifest[p.key]={report:[],darf:[],fgts:[],additional13:[]};
+   for(const p of months)manifest[p.key]={report:[],darf:[],fgts:[],dctf:[],additional13:[]};
    for(const doc of all){
     const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
     if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
