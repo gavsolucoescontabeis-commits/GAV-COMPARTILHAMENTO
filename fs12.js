@@ -200,8 +200,12 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    }else{
     const pdfjs=await pdfLibrary();
     const pdf=await pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
-    const pages=Math.min(pdf.numPages,8),chunks=[];
-    for(let i=1;i<=pages;i++){
+    // Relatórios extensos costumam trazer o resumo consolidado nas páginas finais.
+    // Leia também as páginas iniciais, sem carregar a folha individual inteira.
+    const pageNumbers=pdf.numPages<=6?Array.from({length:pdf.numPages},(_,i)=>i+1):
+     [...new Set([pdf.numPages-1,pdf.numPages,1,2,3].filter(n=>n>=1&&n<=pdf.numPages))];
+    const chunks=[];
+    for(const i of pageNumbers){
      const page=await pdf.getPage(i),text=await page.getTextContent();
      const groups=new Map();
      for(const item of text.items){
