@@ -285,3 +285,11 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Novos arquivos: `fs12-extract.js` (parser puro e testável), `scripts/test_fs12_extraction.mjs` (testes de regressão com dados fictícios). O GitHub Actions verifica o parser, o portal e publica o extrator.
 - Nova tabela `gav_fs12_extractions` privada e endpoint `gav-fs12.saveExtractionBatch` autenticado. Não modifica a tabela de valores homologados `gav_fs12_monthly` e não altera o processamento do cliente.
 - A leitura em lote usa o endpoint PDF já autorizado do portal; **se OAuth do Drive estiver expirado, aparece aviso e não inventa números**. Reprocessamento permite atualizar 12 meses quando novos arquivos são sincronizados.
+
+
+## v0.13.38 — Processamento lembra a última competência (30/11/2026)
+
+- O **ano/mês** selecionado no módulo Processamento é salvo no armazenamento local do navegador (`gav-processing-last-competence`) assim que o usuário altera a seleção.
+- A escolha é global para **todos os escritórios**, preservada após trocar de escritório, voltar ao painel, atualizar a página ou fechar e reabrir o portal no mesmo navegador. Ao acessar pela primeira vez, continua a usar o mês anterior como padrão, até a primeira escolha explícita.
+- Aceita o mês 13 (décimo terceiro); preferências inválidas ou indisponibilidade do armazenamento não impedem o funcionamento, e o fallback segue intacto.
+- Testes automatizados: `scripts/test_processing_competence.mjs`, validados no workflow GitHub Pages. Não modifica obrigações, documentos, Drive, cálculo FS12, acessos ou banco de dados.
