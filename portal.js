@@ -109,7 +109,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.37";
+const GAV_PORTAL_VERSION="0.13.38";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
@@ -181,8 +181,25 @@ let companySaveError="";
 let folderPollRunning=false,lastFolderPollAt=0;
 let companyEditorOpen=false,companyEditId="",companyDraft={cnpj:"",legalName:"",code:"",folderId:"",allocationsEnabled:false};
 let showInactiveCompanies=false;
+// Preferência administrativa: a última competência escolhida no Processamento vale
+// para todos os escritórios e permanece após sair/entrar ou atualizar o navegador.
+const PROCESSING_COMPETENCE_KEY="gav-processing-last-competence";
+function readProcessingCompetence(){
+ try{
+  const value=localStorage.getItem(PROCESSING_COMPETENCE_KEY)||"";
+  if(!/^\\d{4}-(?:0[1-9]|1[0-3])$/.test(value))return null;
+  const [year,month]=value.split("-").map(Number),currentYear=new Date().getFullYear();
+  if(year<currentYear-6||year>currentYear+1)return null;
+  return {year,month};
+ }catch(_e){return null}
+}
 const initialCompetence=new Date();initialCompetence.setDate(1);initialCompetence.setMonth(initialCompetence.getMonth()-1);
-let processingYear=initialCompetence.getFullYear(),processingMonth=initialCompetence.getMonth()+1,processingViewFilter="all";
+const previousProcessingCompetence=readProcessingCompetence();
+let processingYear=previousProcessingCompetence?.year??initialCompetence.getFullYear(),
+ processingMonth=previousProcessingCompetence?.month??(initialCompetence.getMonth()+1),processingViewFilter="all";
+function saveProcessingCompetence(){
+ try{localStorage.setItem(PROCESSING_COMPETENCE_KEY,processingYear+"-"+String(processingMonth).padStart(2,"0"))}catch(_e){}
+}
 let processingData={officeId:"",year:0,month:0,loaded:false,companies:[],total:0,concluded:0,pending:0};
 try{officeId=sessionStorage.getItem("gav-selected-office")||""}catch(_e){}
 const adminView=()=>role==="admin"&&!previewAsClient;
@@ -930,8 +947,8 @@ function render(){
  app.querySelector("#clientActivationPassword")?.addEventListener("submit",completeActivation);
  app.querySelector("#clientPasswordForm")?.addEventListener("submit",saveClientPassword);
  app.querySelector("#officeSelect")?.addEventListener("change",e=>changeOffice(e.target.value));
- app.querySelector("#processingMonthSelect")?.addEventListener("change",e=>{processingMonth=Number(e.target.value);processingViewFilter="all";void run(loadProcessing)});
- app.querySelector("#processingYearSelect")?.addEventListener("change",e=>{processingYear=Number(e.target.value);processingViewFilter="all";void run(loadProcessing)});
+ app.querySelector("#processingMonthSelect")?.addEventListener("change",e=>{processingMonth=Number(e.target.value);saveProcessingCompetence();processingViewFilter="all";void run(loadProcessing)});
+ app.querySelector("#processingYearSelect")?.addEventListener("change",e=>{processingYear=Number(e.target.value);saveProcessingCompetence();processingViewFilter="all";void run(loadProcessing)});
  app.querySelector("#companySelect")?.addEventListener("change",e=>changeCompany(e.target.value));
  app.querySelector("#clientCompanySelect")?.addEventListener("change",e=>changeCompany(e.target.value));
  app.querySelector("#yearSelect")?.addEventListener("change",e=>{resetSelection();listPage=0;year=e.target.value;render()});
