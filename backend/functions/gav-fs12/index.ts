@@ -121,20 +121,19 @@ Deno.serve(async(req:Request)=>{
    for(const doc of all){
     const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
     if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
-    const type=kind(doc);
-    if(!type)continue;
-    let target=dateKey,field=type;
     if(doc.month===13){
-     // 13º é evidência auxiliar; priorize dezembro. Para PA 12/26,
-     // mostre a 1ª parcela de 2026 em novembro sem incorporar valor automaticamente.
+     // Todo PDF do 13º é prova documental auxiliar, inclusive recibo 1ª parcela.
+     // Não acrescentamos nenhum valor ao total sem lançamento mensal revisado.
      const december=String(doc.year)+"-12";
      const november=String(doc.year)+"-11";
-     target=manifest[december]?december:(manifest[november]?november:"");
-     field="additional13";
+     const target=manifest[december]?december:(manifest[november]?november:"");
+     if(target&&doc.mime_type==="application/pdf"&&manifest[target].additional13.length<30)
+      manifest[target].additional13.push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month});
+     continue;
     }
-    if(!manifest[target])continue;
-    if(manifest[target][field].length>=30)continue;
-    manifest[target][field].push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month});
+    const type=kind(doc);
+    if(!type||!manifest[dateKey]||manifest[dateKey][type].length>=30)continue;
+    manifest[dateKey][type].push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month});
    }
    const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",[2025,2026]));
    return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
