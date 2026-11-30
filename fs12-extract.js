@@ -19,7 +19,8 @@ function afterLabel(line,label){
 export function parseFolha(pages){
  const flat=(pages||[]).flatMap(p=>(p.lines||[]).map(text=>({page:p.page,text:String(text||""),norm:normalize(text)})));
  const anchors=flat.map((x,i)=>({i,x})).filter(({x})=>/\bTOTAL DE VENCIMENTOS\b/.test(x.norm)&&
-  !/\bSALARIO LIQUIDO A RECEBER\b/.test(x.norm)&&amounts(x.text).length);
+  !/\bSALARIO LIQUIDO A RECEBER\b/.test(x.norm)&&!/\.{3,}/.test(x.norm)&&
+  amounts(x.text).length);
  if(!anchors.length)return {status:"NO_TOTAL",totals:{},reason:"Resumo geral de vencimentos não localizado."};
  const selected=anchors.at(-1);
  // Conjunto final do mesmo resumo; não utiliza valores de páginas anteriores.
