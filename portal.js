@@ -187,7 +187,7 @@ const PROCESSING_COMPETENCE_KEY="gav-processing-last-competence";
 function readProcessingCompetence(){
  try{
   const value=localStorage.getItem(PROCESSING_COMPETENCE_KEY)||"";
-  if(!/^\\d{4}-(?:0[1-9]|1[0-3])$/.test(value))return null;
+  if(!/^\d{4}-(?:0[1-9]|1[0-3])$/.test(value))return null;
   const [year,month]=value.split("-").map(Number),currentYear=new Date().getFullYear();
   if(year<currentYear-6||year>currentYear+1)return null;
   return {year,month};
