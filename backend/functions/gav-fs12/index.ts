@@ -1,0 +1,179 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import {createClient} from "npm:@supabase/supabase-js@2.76.1";
+
+const db=createClient(Deno.env.get("SUPABASE_URL")!,
+ (JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}").default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!,
+ {auth:{persistSession:false,autoRefreshToken:false}});
+const origin="https://gavsolucoescontabeis-commits.github.io";
+const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info",
+ "Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
+const reply=(result:unknown,status=200)=>new Response(JSON.stringify(result),{status,headers:{...headers,"Content-Type":"application/json"}});
+const deny=(message:string,status=400):never=>{throw {message,status};};
+function checked(result:any):any{
+ if(result.error){console.error("gav-fs12 database",result.error.code);deny("Falha ao consultar o levantamento FS12.",502);}
+ return result.data;
+}
+function periods(pa:string){
+ if(!["2026-11","2026-12"].includes(pa))deny("Período de apuração não disponível.",400);
+ const [year,month]=pa.split("-").map(Number);
+ const result:{year:number;month:number;key:string}[]=[];
+ for(let offset=12;offset>=1;offset--){
+  const date=new Date(Date.UTC(year,month-1-offset,1));
+  const y=date.getUTCFullYear(),m=date.getUTCMonth()+1;
+  result.push({year:y,month:m,key:String(y)+"-"+String(m).padStart(2,"0")});
+ }
+ return result;
+}
+function normalize(value:unknown){
+ return String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
+}
+function kind(doc:any):"report"|"darf"|"fgts"|null{
+ if(doc.mime_type!=="application/pdf")return null;
+ const name=normalize(doc.file_name),path=normalize(doc.relative_path);
+ if(/\b(RESCISAO|RESCISORIO|FERIAS|ADMISSAO|PARCELAMENTO|ATRASO|MULTA|CONSIGNADO)\b/.test(name))return null;
+ if(/\b(RES|RESCISOES|FER|FERIAS|ADM|ADMISSOES)\b/.test(path))return null;
+ if(/\b(DARF|DCTFWEB|DCTF WEB|GPS)\b/.test(name)&&
+   /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
+ if(/\b(FGTS|GRF)\b/.test(name)&&!/\b(RELATORIO|EXTRATO|RESUMO|ANALITICO|RECIBO)\b/.test(name))return "fgts";
+ if(doc.category==="FOLHA"&&/\b(FOLHA)\b/.test(name)&&
+   /\b(RELATORIO|RESUMO|FECHAMENTO|TOTAL|FOLHA DE PAGAMENTO)\b/.test(name)&&
+   !/\b(RECIBO|DARF|FGTS|DCTF|ESOCIAL)\b/.test(name))return "report";
+ return null;
+}
+async function admin(req:Request){
+ if(req.method!=="POST"||(req.headers.get("origin")&&req.headers.get("origin")!==origin))
+  deny("Origem não autorizada.",403);
+ const token=(req.headers.get("authorization")||"").replace(/^Bearer /i,"");
+ if(!token)deny("Entre na sua conta GAV.",401);
+ const {data:{user},error}=await db.auth.getUser(token);
+ if(error||!user||user.email?.toLowerCase()!=="gavsolucoescontabeis@gmail.com"||
+  !user.email_confirmed_at||!user.app_metadata?.providers?.includes("google"))
+  deny("Apenas a administração GAV pode acessar a FS12.",403);
+ const authorized=checked(await db.from("gav_admin_users").select("user_id")
+  .eq("user_id",user.id).eq("active",true).maybeSingle());
+ if(!authorized)deny("Administração GAV inativa.",403);
+ return user;
+}
+async function pageDocuments(companyId:string,years:number[]){
+ const docs:any[]=[];
+ for(let page=0;page<20;page++){
+  const batch=checked(await db.from("gav_documents")
+   .select("id,file_name,mime_type,relative_path,category,year,month,review_status")
+   .eq("company_id",companyId).in("year",years)
+   .in("category",["FOLHA","GUIAS_IMPOSTOS"])
+   .range(page*500,page*500+499).order("id"));
+  docs.push(...batch);
+  if(batch.length<500)return docs;
+ }
+ deny("Acervo muito extenso. Divida a consulta antes de aprovar valores.",409);
+}
+function monthRecords(rows:any[],months:any[]){
+ const saved=new Map(rows.map((r:any)=>[Number(r.year)+"-"+String(r.month).padStart(2,"0"),r]));
+ return months.map(period=>{
+  const entry=saved.get(period.key)||null;
+  return {...period,entry};
+ });
+}
+function totalCents(rows:any[],months:any[]){
+ const map=new Map(rows.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
+ let total=0;
+ for(const month of months){
+  const r=map.get(month.key);
+  if(!r||!r.remunerations_checked||!r.cpp_checked||!r.fgts_checked||
+   [r.remunerations_cents,r.cpp_cents,r.fgts_cents].some((v:any)=>v===null||v===undefined))return null;
+  total+=Number(r.remunerations_cents)+Number(r.cpp_cents)+Number(r.fgts_cents);
+ }
+ return total;
+}
+Deno.serve(async(req:Request)=>{
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+ try{
+  const user=await admin(req),body=await req.json();
+  const action=String(body.action||""),pa=String(body.pa||"2026-11");
+  const months=periods(pa),keys=new Set(months.map(m=>m.key));
+  const companies=checked(await db.from("gav_companies")
+   .select("id,office_id,code,cnpj,legal_name,is_active").eq("is_active",true).order("legal_name"));
+  if(action==="overview"){
+   const officeId=String(body.officeId||"");
+   const scoped=companies.filter((c:any)=>!officeId||c.office_id===officeId);
+   if(officeId&&!checked(await db.from("gav_offices").select("id").eq("id",officeId).maybeSingle()))
+    deny("Escritório inválido.",404);
+   if(!scoped.length)return reply({pa,months,companies:[]});
+   const saved=checked(await db.from("gav_fs12_monthly")
+    .select("company_id,year,month,remunerations_cents,cpp_cents,fgts_cents,remunerations_checked,cpp_checked,fgts_checked")
+    .in("company_id",scoped.map((c:any)=>c.id)).in("year",[2025,2026]).limit(5000));
+   const overview=scoped.map((c:any)=>{
+    const rows=saved.filter((r:any)=>r.company_id===c.id&&keys.has(r.year+"-"+String(r.month).padStart(2,"0")));
+    const verified=rows.filter((r:any)=>r.remunerations_checked&&r.cpp_checked&&r.fgts_checked).length;
+    return {id:c.id,officeId:c.office_id,code:c.code,cnpj:c.cnpj,legalName:c.legal_name,
+     verifiedMonths:verified,totalCents:totalCents(rows,months)};
+   });
+   return reply({pa,months,companies:overview});
+  }
+  const companyId=String(body.companyId||"");
+  const company=companies.find((c:any)=>c.id===companyId);
+  if(!company)deny("Empresa não cadastrada ou inativa.",404);
+  if(action==="company"){
+   const all=await pageDocuments(companyId,[2025,2026]);
+   const eligible=new Set([...keys,...months.map(m=>String(m.year)+"-13")]);
+   const manifest:any={};
+   for(const p of months)manifest[p.key]={report:[],darf:[],fgts:[],additional13:[]};
+   for(const doc of all){
+    const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
+    if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
+    const type=kind(doc);
+    if(!type)continue;
+    let target=dateKey,field=type;
+    if(doc.month===13){
+     // O arquivo da competência 13 é evidência auxiliar: não duplicar na FS12.
+     target=String(doc.year)+"-12";field="additional13";
+    }
+    if(!manifest[target])continue;
+    if(manifest[target][field].length>=30)continue;
+    manifest[target][field].push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month});
+   }
+   const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",[2025,2026]));
+   return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
+    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key]})),
+    totalCents:totalCents(saved,months),
+    note:"A classificação identifica arquivos, não comprova pagamentos. A aprovação depende de conferência documental."});
+  }
+  if(action==="save"){
+   const y=Number(body.year),m=Number(body.month),key=y+"-"+String(m).padStart(2,"0");
+   if(!keys.has(key))deny("A competência não pertence à FS12 selecionada.",400);
+   const money=(v:any)=>{
+    if(v===null||v===""||v===undefined)return null;
+    if(!Number.isSafeInteger(v)||v<0||v>999999999999)return deny("Valor monetário inválido.",400);
+    return v;
+   };
+   const rem=money(body.remunerationsCents),cpp=money(body.cppCents),fgts=money(body.fgtsCents);
+   const checkFlags=[body.remunerationsChecked,body.cppChecked,body.fgtsChecked];
+   if(checkFlags.some((v:any)=>typeof v!=="boolean"))deny("Conferência inválida.",400);
+   if((checkFlags[0]&&rem===null)||(checkFlags[1]&&cpp===null)||(checkFlags[2]&&fgts===null))
+    deny("Valores não preenchidos não podem ser marcados como conferidos.",400);
+   const note=String(body.note||"").trim();
+   if(note.length>1500)deny("Observação muito longa.",400);
+   if(checkFlags.some(Boolean)&&!note)deny("Registre a origem ou a justificativa da conferência.",400);
+   const source=body.sourceDocuments&&typeof body.sourceDocuments==="object"?body.sourceDocuments:{};
+   const ids=[source.report,source.darf,source.fgts].filter(Boolean);
+   if(ids.some((id:any)=>typeof id!=="string"||!/^[a-f0-9-]{36}$/i.test(id)))deny("Documento de origem inválido.",400);
+   if(ids.length){
+    const links=checked(await db.from("gav_documents").select("id,year,month")
+     .eq("company_id",companyId).in("id",ids));
+    if(ids.some((id:string)=>!links.some((d:any)=>d.id===id&&
+      ((d.year===y&&d.month===m)||(d.year===y&&d.month===13&&m===12)))))
+      deny("Documento não corresponde à empresa e ao mês.",403);
+   }
+   const record={
+    company_id:companyId,year:y,month:m,
+    remunerations_cents:rem,cpp_cents:cpp,fgts_cents:fgts,
+    remunerations_checked:checkFlags[0],cpp_checked:checkFlags[1],fgts_checked:checkFlags[2],
+    note,source_documents:{report:source.report||null,darf:source.darf||null,fgts:source.fgts||null},
+    updated_by:user.id,updated_at:new Date().toISOString()
+   };
+   checked(await db.from("gav_fs12_monthly").upsert(record,{onConflict:"company_id,year,month"}).select("company_id").single());
+   return reply({ok:true,year:y,month:m});
+  }
+  deny("Ação não reconhecida.",400);
+ }catch(e:any){return reply({error:String(e?.message||"Falha na FS12.")},e?.status||500);}
+});
