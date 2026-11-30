@@ -32,7 +32,7 @@ function kind(doc:any):"report"|"darf"|"fgts"|"dctf"|null{
  const name=normalize(doc.file_name),path=normalize(doc.relative_path);
  if(/\b(RESCISAO|RESCISORIO|FERIAS|ADMISSAO|PARCELAMENTO|ATRASO|MULTA|CONSIGNADO)\b/.test(name))return null;
  if(/\b(RES|RESCISOES|FER|FERIAS|ADM|ADMISSOES)\b/.test(path))return null;
- if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO CREDITOS|RESUMO DEBITOS|TOTAL CONTRIB)\b/.test(name))return "dctf";
+ if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO ?(?:DE )?(?:CREDITOS|DEBITOS)|TOTAL CONTRIB)\b/.test(name))return "dctf";
  if(/\b(DARF|GPS)\b/.test(name)&&
    /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
  if(/\b(FGTS|GRF)\b/.test(name)&&!/\b(RELATORIO|EXTRATO|RESUMO|ANALITICO|RECIBO)\b/.test(name))return "fgts";
