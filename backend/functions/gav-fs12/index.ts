@@ -125,8 +125,12 @@ Deno.serve(async(req:Request)=>{
     if(!type)continue;
     let target=dateKey,field=type;
     if(doc.month===13){
-     // O arquivo da competência 13 é evidência auxiliar: não duplicar na FS12.
-     target=String(doc.year)+"-12";field="additional13";
+     // 13º é evidência auxiliar; priorize dezembro. Para PA 12/26,
+     // mostre a 1ª parcela de 2026 em novembro sem incorporar valor automaticamente.
+     const december=String(doc.year)+"-12";
+     const november=String(doc.year)+"-11";
+     target=manifest[december]?december:(manifest[november]?november:"");
+     field="additional13";
     }
     if(!manifest[target])continue;
     if(manifest[target][field].length>=30)continue;
