@@ -43,11 +43,13 @@ const fgts=parseFgts([{page:1,lines:[
 assert.equal(fgts.status,"OK");
 assert.equal(fgts.totals.fgtsGuiaCents,292137);
 
-const fgtsMissing=parseFgts([{page:1,lines:["Relatório FGTS sem guia"]}]);
+const fgtsMissing=parseFgts([{page:1,lines:["Total da Guia: 500,00", "Relatório FGTS sem guia"]}]);
 assert.equal(fgtsMissing.status,"NO_TOTAL");
 
 const noTotal=parseFolha([{page:1,lines:["RECIBO INDIVIDUAL", "BASE FGTS 100,00"]}]);
 assert.equal(noTotal.status,"NO_TOTAL");
+const semResumo=parseFolha([{page:1,lines:["TOTAL DE VENCIMENTOS ...... 2.289,00"]}]);
+assert.equal(semResumo.status,"NO_TOTAL","Não tratar apenas um total individual como total da empresa");
 
 const dctf=parseDctf([{page:1,lines:[
  "1138-01 CP PATRONAL EMPREGADOS 10/2026 4.123,45 4.123,45 0,00",
