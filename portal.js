@@ -108,7 +108,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.34";
+const GAV_PORTAL_VERSION="0.13.35";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
@@ -174,7 +174,7 @@ try{
 }catch(_e){}
 if(invitationHash)history.replaceState(null,"",location.pathname+location.search);
 let syncRuns=[],mappingReport=null,offices=[],officeId="";
-let folderLookup={officeId:"",loaded:false,items:[],error:""};
+let folderLookup={officeId:"",loaded:false,items:[],error:"",stale:false,checkedAt:null,lastSuccessAt:null};
 let companyFolders={officeId:"",loaded:false,rootAvailable:false,items:[],notice:"",error:"",lastCheckedAt:null,stale:false,payrollCompanyIds:[]};
 let companySaveError="";
 let folderPollRunning=false,lastFolderPollAt=0;
@@ -240,11 +240,27 @@ async function refreshCompanyFoldersInView(){
 }
 async function loadOfficeFolders(){
  const requested=officeId;
- if(!supportsOfficeCatalog()){folderLookup={officeId:requested,loaded:true,items:[],error:""};return}
+ if(!supportsOfficeCatalog()){
+  folderLookup={officeId:requested,loaded:true,items:[],error:"",stale:false,checkedAt:null,lastSuccessAt:null};
+  return;
+ }
+ const prior=folderLookup.officeId===requested?folderLookup:null;
+ const checkedAt=new Date().toISOString();
  try{
   const result=await invoke("gav-office-catalog","list",{officeId:requested});
-  if(requested===officeId)folderLookup={officeId:requested,loaded:true,items:result.folders||[],error:""};
- }catch(e){if(requested===officeId)folderLookup={officeId:requested,loaded:true,items:[],error:e?.message||"Falha ao consultar as pastas."}}
+  if(requested===officeId)folderLookup={
+   officeId:requested,loaded:true,items:result.folders||[],
+   error:result.stale?(result.warning||"A conexão do Google Drive precisa ser renovada."):"",
+   stale:!!result.stale,checkedAt:result.checkedAt||checkedAt,
+   lastSuccessAt:result.lastSuccessAt||prior?.lastSuccessAt||null
+  };
+ }catch(e){
+  if(requested===officeId)folderLookup={
+   officeId:requested,loaded:true,items:prior?.items||[],
+   error:e?.message||"Falha ao consultar as pastas do Drive.",
+   stale:true,checkedAt,lastSuccessAt:prior?.lastSuccessAt||null
+  };
+ }
 }
 const fmt=v=>v&&v.length===14?v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"):v;
 async function invoke(fn,action,body={}){
@@ -619,7 +635,25 @@ function folderCatalogHtml(){
  const data={...full,items:(full.items||[]).filter(f=>/^\s*\d{1,4}(?:\s|[_.-]|$)/.test(f.name))};
  const unknown=data.items.filter(f=>!f.hasCnpj);
  let html='<div class="card card-pad" style="margin-top:18px"><h3 class="block-title">Empresas numeradas no Google Drive — '+esc(officeLabel())+'</h3><p class="subtle">Somente pastas com código numérico no início. Pastas sem número ficam fora desta carteira; cadastro avulso apenas quando solicitado.</p><button class="btn btn-line btn-small" data-do="catalog-refresh" '+(busy?"disabled":"")+'>Atualizar relação do Drive</button>';
- if(data.error)html+='<div class="notice" style="margin-top:12px">Consulta indisponível: '+esc(data.error)+'</div>';
+ const officeTime=iso=>{
+  if(!iso)return "sem registro";
+  const time=new Date(iso);
+  return Number.isFinite(time.getTime())?
+   time.toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"sem registro";
+ };
+ if(data.error||data.stale){
+  html+='<div class="gav-drive-refresh-feedback is-stale" role="status" aria-live="polite">'+
+   '<strong>Conexão do Google Drive interrompida</strong>'+
+   '<p>'+esc(data.error||"A relação exibida é anterior à última consulta.")+'</p>'+
+   '<small>Última consulta bem-sucedida: '+esc(officeTime(data.lastSuccessAt))+
+   ' · Tentativa mais recente: '+esc(officeTime(data.checkedAt))+'.</small>'+
+   '<p><button type="button" class="btn btn-dark btn-small" data-do="google-drive">Autorizar / renovar Google Drive</button></p>'+
+   '<small>Atualizar relação não renova a permissão do Google. Os cadastros e arquivos indexados estão preservados.</small>'+
+   '</div>';
+ }else if(data.loaded){
+  html+='<p class="gav-drive-refresh-feedback is-ok" role="status" aria-live="polite">'+
+   '✓ Relação conferida no Google Drive: '+esc(officeTime(data.checkedAt))+'</p>';
+ }
  if(data.loaded)html+='<p class="subtle" style="margin:14px 0">'+data.items.length+' pasta(s) numerada(s) · '+(data.items.length-unknown.length)+' empresa(s) cadastrada(s) · '+unknown.length+' registro(s) aguardando conferência.</p>';
  else html+='<p class="subtle" style="margin-top:14px">Aguardando consulta das pastas numeradas.</p>';
  for(const f of unknown){

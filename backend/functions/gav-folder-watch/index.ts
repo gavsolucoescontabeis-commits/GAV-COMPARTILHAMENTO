@@ -25,7 +25,14 @@ async function access(){
  const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",
   headers:{"Content-Type":"application/x-www-form-urlencoded"},
   body:new URLSearchParams({client_id:client,client_secret:secret,grant_type:"refresh_token",refresh_token:String(token)})});
- if(!r.ok)fail("A conexão Google Drive precisa ser renovada.",409);
+ if(!r.ok){
+  // Keep tokens and Google response details private; only persist safe error codes.
+  const detail=await r.json().catch(()=>({}));
+  const reason=String(detail?.error||"");
+  if(reason==="invalid_grant")fail("Credencial Google Drive expirada ou revogada (invalid_grant).",409);
+  if(reason==="invalid_client")fail("Configuração OAuth Google inválida (invalid_client).",409);
+  fail("Google recusou a renovação do Drive (HTTP "+r.status+").",409);
+ }
  const result=await r.json();if(!result.access_token)fail("Autorização Google inválida.",502);
  return String(result.access_token);
 }

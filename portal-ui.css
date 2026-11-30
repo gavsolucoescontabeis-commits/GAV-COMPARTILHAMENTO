@@ -502,3 +502,12 @@
 .gav-processing-fullscreen .gav-process-row.gav-process-payroll-row.is-without-movement:hover{
  background:#e9f7ee;
 }
+
+/* v0.13.35 — Feedback on Google Drive authentication expiry, preserve cached list */
+.gav-drive-refresh-feedback{margin-top:12px;padding:12px 15px;border-radius:9px;font-size:12px;line-height:1.55}
+.gav-drive-refresh-feedback.is-stale{border:1px solid #dfc28c;background:#fff9ed;color:#74521d}
+.gav-drive-refresh-feedback.is-stale strong{display:block;font-size:13px}
+.gav-drive-refresh-feedback.is-stale p{margin:7px 0}
+.gav-drive-refresh-feedback.is-stale small{font-size:11px;line-height:1.5;display:block}
+.gav-drive-refresh-feedback.is-stale .btn{margin-top:4px;max-width:100%;white-space:normal}
+.gav-drive-refresh-feedback.is-ok{border:1px solid #a8d2ba;background:#f0f9f3;color:#17633c;font-weight:700}

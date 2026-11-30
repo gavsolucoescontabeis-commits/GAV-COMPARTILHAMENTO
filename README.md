@@ -1,6 +1,6 @@
 # GAV Compartilhar Docs — Portal seguro
 
-**Versão atual: v0.13.34 · Status de experiência encerrada mais claro**
+**Versão atual: v0.13.35 · Google Drive: falha OAuth identificada e consulta com cache sinalizado**
 
 **Acesso permanente:** https://gavsolucoescontabeis-commits.github.io/GAV-COMPARTILHAMENTO/
 
@@ -249,3 +249,13 @@ O histórico de competências sem movimento permanece visível após uma reativa
 
 - Substituído **“Prazo de referência encerrado”** por **“Prazo de experiência encerrado”** na consulta individual dos clientes, sem alteração dos critérios de contagem, datas, rescisões, filtros, permissões e documentos.
 - Atualizadas ambas as fontes (`portal.js` integrado e `experience.js` histórico) para manter consistência.
+
+
+## v0.13.35 — Google Drive: diagnóstico de credencial expirada e relação preservada (30/11/2026)
+
+- Confirmado por chamada autenticada do agendamento: o Google respondeu **invalid_grant** ao pedido de renovação do refresh token guardado no servidor. O mesmo refresh token atende DS Contábil, REL GAV e TTM. Última descoberta bem-sucedida em 26/11/2026; desde então o inventário continuou no banco.
+- A Edge Function \`gav-folder-watch\` agora identifica o código de erro \`invalid_grant\` / \`invalid_client\` sem registrar nem expor credenciais ou detalhes sensíveis do Google.
+- A Edge Function \`gav-office-catalog\` continua verificando o admin GAV e faz consulta ao Google quando autorizada. Se o Google não fornecer token ou recusar a consulta, devolve **a última relação verificada**, por escritório, com \`stale=true\`, \`warning\`, data da última consulta bem-sucedida e data da tentativa atual. **Nunca** informa que o Drive foi atualizado quando só mostrou cache. No registro de nova pasta ainda exige token válido e verificação direta do Google.
+- A interface **Atualizar relação do Drive** mostra aviso persistente de erro com data e link de **Autorizar / renovar Google Drive**; impede que o clique pareça sem efeito, e preserva a relação antiga mesmo se a consulta falhar. Quando a consulta direta funciona, indica o momento do sucesso.
+- Nada muda nos cadastros, documentos, permissões, experiência, folha ou demais módulos. Clientes continuam com listagens do banco, mas **abrir ou baixar PDFs originais do Drive depende de uma credencial Google válida**. Esta versão não afirma restaurar PDFs sem nova autorização.
+- A correção duradoura do refresh token é **externa ao Supabase/GitHub**: verificar o status \`Google Auth Platform → Audience → Publishing status\` do projeto de origem do OAuth. Para aplicativos OAuth externos em \`Testing\`, o Google impõe expiração do refresh token em 7 dias; mudar a \`In production\` evita especificamente esse prazo, mas o Google pode exigir verificação de escopo e tokens ainda podem ser revogados por outros motivos. **Status do projeto Google Cloud ainda não inspecionado; hipótese não confirmada.** Depois de alterar a configuração, o titular da conta GAV deve consentir mais uma vez em \`Autorizar / renovar Google Drive\`.
