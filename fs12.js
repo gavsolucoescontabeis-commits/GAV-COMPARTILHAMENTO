@@ -23,7 +23,6 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  const monthName=m=>LABELS[m.month-1]+"/"+m.year;
  const evidenceLabel=(docs)=>docs?.length?docs.length+" arquivo(s)":"Não localizado";
  const approved=m=>!!(m?.entry?.remunerations_checked&&m?.entry?.cpp_checked&&m?.entry?.fgts_checked);
- const css=String.raw; // A folha de estilos é acrescentada apenas uma vez, sem interferir no portal.
  if(!document.getElementById("gav-fs12-styles")){
   const style=document.createElement("style");style.id="gav-fs12-styles";
   style.textContent=".gav-fs12{max-width:1480px}.gav-fs12 .fs12-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.gav-fs12 .fs12-filters label{display:flex;flex-direction:column;gap:6px;min-width:180px;font-size:12px;font-weight:800;color:#546775}.gav-fs12 select,.gav-fs12 input,.gav-fs12 textarea{border:1px solid #d4dee1;border-radius:9px;padding:10px;color:#253542;background:#fff;width:100%;box-sizing:border-box}.gav-fs12 .fs12-note{font-size:12px;color:#546775;line-height:1.65}.gav-fs12 .fs12-alert{border:1px solid #e3c996;border-radius:10px;background:#fffaf0;padding:12px;color:#775d24;font-size:12px;margin:14px 0}.gav-fs12 .fs12-section{background:#fff;border:1px solid #d4dee1;border-radius:12px;padding:16px;margin:14px 0}.gav-fs12 .fs12-cards{display:grid;grid-template-columns:repeat(3,minmax(160px,1fr));gap:12px;margin:14px 0}.gav-fs12 .fs12-card{border:1px solid #d4dee1;border-radius:9px;padding:13px}.gav-fs12 .fs12-card b{display:block;font-size:19px;margin-top:6px}.gav-fs12 .fs12-scroll{overflow-x:auto}.gav-fs12 table{width:100%;border-collapse:collapse;min-width:770px;font-size:12px}.gav-fs12 td,.gav-fs12 th{border-bottom:1px solid #e7ebed;text-align:left;padding:10px;vertical-align:top}.gav-fs12 th{background:#f1f4f3;color:#253542}.gav-fs12 .fs12-status{font-weight:700;color:#946d2d}.gav-fs12 .fs12-status.ok{color:#246342}.gav-fs12 .fs12-fields{display:grid;grid-template-columns:repeat(3,minmax(170px,1fr));gap:12px}.gav-fs12 .fs12-fields label{font-size:12px;font-weight:700;display:flex;flex-direction:column;gap:7px}.gav-fs12 .fs12-check{display:flex;align-items:center;gap:8px;font-size:12px;margin-top:5px}.gav-fs12 .fs12-check input{width:17px;height:17px}.gav-fs12 .fs12-docs{display:grid;grid-template-columns:repeat(3,minmax(175px,1fr));gap:12px;margin:15px 0}.gav-fs12 .fs12-doc-list{border:1px solid #e0e5e6;border-radius:10px;padding:10px;min-width:0}.gav-fs12 .fs12-doc-list b{display:block;margin-bottom:8px}.gav-fs12 .fs12-doc-item{border-top:1px solid #edf0f1;padding-top:8px;margin-top:8px;overflow-wrap:anywhere;font-size:11px}.gav-fs12 .fs12-doc-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}.gav-fs12 .fs12-extract{white-space:pre-wrap;max-height:250px;overflow:auto;background:#f1f4f3;padding:12px;border-radius:8px;font-size:11px}.gav-fs12 .fs12-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.gav-fs12 button:disabled{opacity:.55;cursor:wait}@media(max-width:750px){.gav-fs12 .fs12-fields,.gav-fs12 .fs12-docs,.gav-fs12 .fs12-cards{grid-template-columns:1fr}}";
@@ -187,13 +186,16 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  async function readOrOpen(documentId,action){
   if(busy||reading)return;
+  // Abra a guia no gesto do usuário; abrir depois do download pode ser bloqueado.
+  const tab=action==="open"?window.open("about:blank","_blank"):null;
+  if(tab)tab.opener=null;
   reading=documentId;readError="";readLines=[];refresh();
   try{
    const blob=await invoke("gav-drive-pdf","read",{companyId,documentId,mode:"inline"});
    if(action==="open"){
     const url=URL.createObjectURL(blob);
-    const tab=window.open(url,"_blank","noopener,noreferrer");
-    if(!tab)toast("Permita a abertura do PDF no navegador.");
+    if(tab)tab.location.href=url;
+    else toast("Permita a abertura do PDF no navegador.");
     setTimeout(()=>URL.revokeObjectURL(url),120000);
    }else{
     const pdfjs=await pdfLibrary();
@@ -212,7 +214,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     if(!readLines.length)readError="Não foram encontrados trechos reconhecíveis. Pode ser um PDF digitalizado ou de outro leiaute; confira o original.";
     await pdf.destroy();
    }
-  }catch(e){readError=e?.message||"Não foi possível ler o documento. Confira a autorização do Google Drive.";}
+  }catch(e){if(tab)tab.close();readError=e?.message||"Não foi possível ler o documento. Confira a autorização do Google Drive.";}
   finally{reading="";refresh();}
  }
  function exportCsv(){
