@@ -101,6 +101,7 @@ function createExperience({invoke,esc,refresh,notify,context}){
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.76.1";
 import {pushCard,pushInit,pushToggle,pushLogout} from "./portal-push.js?v=0.13.17";
 import {buildProcessingPage} from "./portal-processing.js?v=0.13.33";
+import {createFs12} from "./fs12.js?v=0.13.36";
 /* Experiência agora integrada ao próprio portal: carregamento independente. */
 const ROOT="https://kiunegfjbfhvvlkxqvos.supabase.co";
 const PUB="sb_publishable_QpDD6nZEdRPtvOeJCSOZ9A_FMaA2Za7";
@@ -108,7 +109,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.35";
+const GAV_PORTAL_VERSION="0.13.36";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
@@ -283,6 +284,8 @@ async function publicActivation(action,body={}){
 const run=async task=>{busy=true;notice="";render();try{await task()}catch(e){notice=e.message||"Não foi possível concluir."}busy=false;render()};
 const experience=createExperience({invoke,esc,notify:toastMessage,refresh:render,
   context:()=>({selected})});
+const fs12=createFs12({invoke,esc,refresh:render,toast:toastMessage,
+  context:()=>({offices,officeId})});
  const allocations=window.GavAllocations?.({invoke,esc,notify:toastMessage,refresh:render,
  context:()=>({allowed:canUseAllocations(),admin:adminView(),ttmOfficeId:TTM_ALLOCATION_OFFICE_ID,selected,
   companies:(adminView()?officeCompanies():companies).map(c=>({...c,allocations_enabled:allocationEnabledIds.has(c.id)}))})});
@@ -433,7 +436,7 @@ function login(){
  if(activationToken)return invitationLogin();
  return `<div class="login-wrap"><section class="login-brand"><div>${brand()}</div><div><div class="gold-line"></div><div class="gav-lion-login"><img src="${lion}" alt="Símbolo GAV"></div><h1>Seus documentos.<br>Em um só lugar.</h1><p>Documentos originais organizados por empresa, competência e categoria, com acesso individual e protegido.</p></div><span class="login-foot">Compromisso, organização e responsabilidade.</span></section><section class="login-panel"><div class="eyebrow">GAV COMPARTILHAR DOCS · PORTAL SEGURO</div><h2>Bem-vindo!</h2>${notice?`<div class="error" style="display:block;margin-bottom:15px">${esc(notice)}</div>`:""}<p class="subtle">Entre com o CNPJ e a senha que você cadastrou.</p><form id="clientLogin"><div class="form-field"><label for="cnpj">CNPJ da empresa</label><input id="cnpj" class="input" placeholder="00.000.000/0000-00" autocomplete="username" required></div><div class="form-field"><label for="pwd">Senha</label><input id="pwd" class="input" type="password" autocomplete="current-password" required></div><button class="btn btn-dark login-action" type="submit">Acessar documentos</button></form><div style="margin-top:24px;border-top:1px solid #e3e3e3;padding-top:20px"><div class="subtle" style="font-size:12px;margin-bottom:10px">Acesso da administração GAV</div><button class="btn btn-line" data-do="google" ${busy?"disabled":""}>Entrar com Google · Administrador</button></div><p class="subtle" style="font-size:11px;margin-top:22px">Sua empresa precisa estar autorizada. No primeiro acesso, use o convite individual enviado pela GAV no WhatsApp. <button class="btn btn-line btn-small" data-do="activation-help" type="button">Primeiro acesso: criar minha senha</button> Para recuperar a senha, solicite à GAV.</p>${installButton()}</section></div>`;
 }
-const nav=()=>adminView()?[["offices","Escritórios"],["home","Início"],["processing","Processamento"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["drive","Google Drive"],["companies","Empresas"]]:clientManaged?[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["security","Minha senha"]]:[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[])];
+const nav=()=>adminView()?[["offices","Escritórios"],["home","Início"],["processing","Processamento"],["fs12","FS12 · Simples"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["drive","Google Drive"],["companies","Empresas"]]:clientManaged?[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["security","Minha senha"]]:[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[])];
 function shell(){
  const firm=current(),navLinks=nav(),processingWide=adminView()&&view==="processing";
  const clientSwitch=role==="client"&&!previewAsClient&&companies.length>1&&!passwordChangeRequired?
@@ -800,7 +803,7 @@ function drivePage(){
  }).join("")}
  </div></div>`;
 }
-function content(){if(view==="companies"&&adminView())return companiesPage();if(clientManaged&&(passwordChangeRequired||view==="security"))return clientPasswordHtml();if(!companies.length)return title("Sem empresas autorizadas","O acesso está ativo, mas não há vínculo de empresa. Solicite liberação à GAV.");if(view==="offices"&&adminView())return officesPage();if(view==="companies"&&adminView())return companiesPage();if(view==="drive"&&adminView())return drivePage();if(view==="processing"&&adminView())return processingPage();if(view==="allocations"&&canUseAllocations())return allocations?allocations.page():title("Alocações","Carregamento indisponível.");if(view==="experience"&&canUseExperience())return experience.page();if(view==="recent"||view==="category")return recent();return home()}
+function content(){if(view==="companies"&&adminView())return companiesPage();if(clientManaged&&(passwordChangeRequired||view==="security"))return clientPasswordHtml();if(!companies.length)return title("Sem empresas autorizadas","O acesso está ativo, mas não há vínculo de empresa. Solicite liberação à GAV.");if(view==="offices"&&adminView())return officesPage();if(view==="companies"&&adminView())return companiesPage();if(view==="drive"&&adminView())return drivePage();if(view==="processing"&&adminView())return processingPage();if(view==="fs12"&&adminView())return fs12.page();if(view==="allocations"&&canUseAllocations())return allocations?allocations.page():title("Alocações","Carregamento indisponível.");if(view==="experience"&&canUseExperience())return experience.page();if(view==="recent"||view==="category")return recent();return home()}
 function toastMessage(message){
  document.querySelectorAll(".gav-toast").forEach(e=>e.remove());
  const node=document.createElement("div");
@@ -901,6 +904,7 @@ function render(){
  app.innerHTML=role?shell():login();
  if(view==="allocations"&&canUseAllocations())allocations?.attach(app);
  if(view==="experience"&&canUseExperience())experience?.attach(app);
+ if(view==="fs12"&&adminView())fs12.attach(app);
  app.querySelectorAll("[data-do]").forEach(b=>b.addEventListener("click",handle));
  app.querySelectorAll("[data-check-id]").forEach(b=>b.addEventListener("change",()=>{
   if(b.checked)checkedDocs.add(b.dataset.checkId);else checkedDocs.delete(b.dataset.checkId);
@@ -1191,6 +1195,7 @@ async function handle(e){
   resetSelection();listPage=0;view=v;cat="";year=new Date().getFullYear();month="ALL";navigationHistory.length=0;
   if(v==="recent")suggestDocumentPeriod();
   if(v==="processing"&&adminView())await run(loadProcessing);
+  else if(v==="fs12"&&adminView())await fs12.load();
   else if(v==="allocations"&&canUseAllocations())await run(async()=>{if(!allocations)throw Error("Módulo de alocações indisponível.");await allocations.load()});
   else if(v==="experience"&&canUseExperience())await run(async()=>{await experience.load()});
   else if(v==="companies"&&adminView())await run(()=>loadCompanyFolders({forceRefresh:true}));
