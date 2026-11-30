@@ -259,3 +259,17 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - A interface **Atualizar relação do Drive** mostra aviso persistente de erro com data e link de **Autorizar / renovar Google Drive**; impede que o clique pareça sem efeito, e preserva a relação antiga mesmo se a consulta falhar. Quando a consulta direta funciona, indica o momento do sucesso.
 - Nada muda nos cadastros, documentos, permissões, experiência, folha ou demais módulos. Clientes continuam com listagens do banco, mas **abrir ou baixar PDFs originais do Drive depende de uma credencial Google válida**. Esta versão não afirma restaurar PDFs sem nova autorização.
 - A correção duradoura do refresh token é **externa ao Supabase/GitHub**: verificar o status \`Google Auth Platform → Audience → Publishing status\` do projeto de origem do OAuth. Para aplicativos OAuth externos em \`Testing\`, o Google impõe expiração do refresh token em 7 dias; mudar a \`In production\` evita especificamente esse prazo, mas o Google pode exigir verificação de escopo e tokens ainda podem ser revogados por outros motivos. **Status do projeto Google Cloud ainda não inspecionado; hipótese não confirmada.** Depois de alterar a configuração, o titular da conta GAV deve consentir mais uma vez em \`Autorizar / renovar Google Drive\`.
+
+
+## v0.13.36 — FS12 Simples Nacional (30/11/2026)
+
+- Novo item administrativo **FS12 · Simples**, não visível a clientes, para os PA **11/2026** (11/2025 a 10/2026) e **12/2026** (12/2025 a 11/2026), conforme Manual PGDAS-D 8.2.
+- O módulo lista empresas ativas de todos os escritórios; **não presume automaticamente que todas sejam optantes do Simples**. Oferece seleção de escritório, empresa e mês, panorama da carteira, status de 12 conferências mensais e CSV.
+- Usa o inventário do Supabase para localizar relatórios de fechamento da folha, DARFs previdenciários e guias de FGTS. Arquivos da competência 13º aparecem apenas como evidência auxiliar em dezembro, sem dupla contagem.
+- Botão **Ler PDF** recupera cada documento individual pelo mecanismo já protegido do portal, extrai texto no navegador (PDF.js) e exibe trechos para conferência. **Nenhum valor extraído é automaticamente aprovado**. Há opção de abrir o PDF original.
+- Novo endpoint `gav-fs12` valida usuário GAV administrativo Google, com vínculo ativo no banco, antes de qualquer acesso ou gravação; sem acesso para clientes. Tabela `gav_fs12_monthly` mantém valores e conferências mensais auditáveis, com RLS e sem permissões `anon`/`authenticated`. Originais continuam no Drive.
+- Valores informados manualmente usam centavos inteiros. O total acumulado aparece apenas após **todas as três parcelas (remunerações, CPP, FGTS) serem revisadas nos doze meses**, com nota justificativa. Para empresas sem movimento, a conferência de valores zerados também exige justificativa; não se assume ausência de CPP.
+- **Limitações importantes:** uma guia emitida não é prova de pagamento; retenções, compensações e CPP no DAS exigem conferência. A classificação pelo nome pode não reconhecer todos os leiautes; PDF escaneado pode não conter texto extraível. Sem confirmar o regime Simples por empresa e sem arquivo real validado, **não considerar a FS12 homologada**.
+- **Bloqueio atual conhecido:** Google OAuth reportou `invalid_grant` na v0.13.35. Leitura original de PDFs depende de nova autorização pela GAV; o inventário permanece consultável.
+- Não altera documentos, permissões, sincronização, relatórios, clientes nem configurações de escritórios. Nenhuma transmissão ao PGDAS-D.
+
