@@ -1,5 +1,5 @@
 {
-  "version": "0.13.46",
+  "version": "0.13.47",
   "release": "2026-12-01",
-  "notes": "FS12: tabela mais compacta com 13 colunas. Removidas Conferência FGTS, Base INSS recibos e FGTS calculado. Permanecem Base FGTS, Base INSS empresa, FGTS mensal/13º/total da guia, CPP empresa, RAT, CPP 13º e CPP total. CSV acompanha a mesma organização. Sem alteração dos cálculos ou da extração."
+  "notes": "FS12: linha TOTAL DOS 12 MESES ajustada para duas linhas, TOTAL e 12 MESES. Coluna Competência estreitada para 74px, separadores verticais nas células de totais e grupos da tabela, mantendo os cálculos e o CSV."
 }
