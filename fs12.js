@@ -118,7 +118,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    html+='<section class="fs12-workspace"><h2 class="fs12-subtitle">Empresas cadastradas</h2><p class="fs12-note">'+overview.companies.length+
     ' empresa(s) na seleção. Escolha uma para extrair automaticamente os 12 meses; as demais não são processadas em segundo plano.</p></section>';
   }
-  html+='<p class="fs12-note">Acesso restrito à administração GAV. Os PDFs originais permanecem no Drive. Nenhuma informação é transmitida ao PGDAS-D.</p></div>';
+  html+='<p class="fs12-note">Acesso conforme permissões individuais da GAV. Os PDFs originais permanecem no Drive. Nenhuma informação é transmitida ao PGDAS-D.</p></div>';
   return html;
  }
  function attach(root){
