@@ -287,7 +287,7 @@ export function parseCppDarf(pages,expected={}) {
   const content=[match[2]];
   for(let j=i+1;j<raw.length&&j<=i+5;j++){
    const next=raw[j].trim();
-   if(/^(?:\d{4}\b|(?:0?1|21)\s+CP\b|PA\s*:|TOTAIS\b)/i.test(next))break;
+   if(/^(?:\d{4}\s+[A-ZÀ-ÿ]|(?:0?1|21)\s+CP\b|PA\s*:|TOTAIS\b)/i.test(next))break;
    content.push(next);
   }
   const vals=amounts(content.join(" "));
