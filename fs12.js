@@ -198,9 +198,11 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    void companyLoad(token).then(()=>{if(jobToken===token){loading=false;refresh();void extractMissing(token,false);}})
     .catch(err=>{if(jobToken===token){loading=false;error=err?.message||"Não foi possível carregar empresa.";refresh();}});
   });
-  root.querySelector("#fs12-formula-input")?.addEventListener("change",e=>{
+  // Não redesenhar a tela ao sair do campo: isso destruiria o botão
+  // Salvar antes de o clique ser disparado no navegador.
+  root.querySelector("#fs12-formula-input")?.addEventListener("input",e=>{
    formulaDraft=String(e.target.value||"").trim().toUpperCase();
-   formulaError="";refresh();
+   formulaError="";
   });
   root.querySelectorAll("[data-fs-part]").forEach(chk=>chk.addEventListener("change",()=>{
    const selected=formulaTerms(formulaDraft);
