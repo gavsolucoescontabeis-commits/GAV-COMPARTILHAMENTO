@@ -1,5 +1,5 @@
 {
-  "version": "0.13.43",
+  "version": "0.13.44",
   "release": "2026-12-01",
-  "notes": "Corrigida a leitura de páginas giradas (90°) dos relatórios FGTS Digital. Reprocessamento automático dos detalhamentos; identificação de FGTS mensal e 13º em guia única, sem falso alerta."
+  "notes": "FS12: 13º integral do relatório anual na competência dezembro, sem duplicar adiantamento; CPP documental apurada nos DARFs com parte empresa 1138, RAT 1646, CPP 13º e total. Terceiros/INSS dos empregados excluídos. Não confundir DARF emitido com recolhimento."
 }
