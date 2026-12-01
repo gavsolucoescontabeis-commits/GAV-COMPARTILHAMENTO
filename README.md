@@ -325,3 +325,13 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Botão **Atualizar documentos**, quando utilizado pelo administrador GAV, reindexa a pasta da empresa no Google Drive antes de atualizar a tabela da FS12. Para outros perfis somente recarrega dados já indexados.
 - A nova coluna **INSS (base dos recibos)** é informativa, não substitui a base patronal. Valores extraídos de recibos recebem a indicação **Recibos (conferir)**. CPP e FS12 homologada continuam aguardando critério fiscal confirmado.
 - O script scripts/test_fs12_extraction.mjs cobre recibos repetidos, funcionários diferentes, competência errada e valores divergentes, além dos testes anteriores.
+
+
+## v0.13.42 — FGTS: separar mensal e 13º na FS12 (01/12/2026)
+- A comparação antiga entre FGTS calculado do mês e total da guia foi retirada por produzir falsos alertas quando o FGTS do 13º vem na mesma guia.
+- O módulo reconhece o documento **RELATÓRIO FGTS** mensal no acervo, abre o resumo por tipo de valor e extrai os códigos 11 (FGTS mensal) e 12 (FGTS do 13º). Apenas marca como discriminação comprovada quando ambos somam exatamente o total da guia e coincidem com o detalhamento.
+- No quadro FS12 aparecem separados FGTS mensal calculado, FGTS mensal identificado na guia, FGTS de 13º identificado na guia e total da guia. O CSV preserva a mesma distinção.
+- Quando não há detalhamento verificável, a diferença entre guia total e folha mensal será **Composição a conferir**, não Divergência. Com detalhamento válido, somente uma diferença entre o mensal da folha e o mensal discriminado na guia gera **Conferir FGTS mensal**.
+- Guia emitida não comprova pagamento. Nenhuma parcela da FS12 definitiva nem rubricas fiscais serão homologadas automaticamente com base nessa leitura.
+- Os arquivos da composição são rastreados por documento e modificação na tabela gav_fs12_extractions, com releitura automática das competências antigas na primeira consulta sob esta versão.
+- Testes de regressão adicionados: mensal+13º; falta de discriminação; total incompatível; duplicação de páginas de categorias não confundida com detalhamento.
