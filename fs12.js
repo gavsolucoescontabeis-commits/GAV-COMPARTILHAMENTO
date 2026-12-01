@@ -198,7 +198,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  function stale(m,type){
   const ex=m.extraction;
-  if(!ex||Number(ex.extractor_version)!==4)return true;
+  if(!ex||Number(ex.extractor_version)!==5)return true;
   if(type==="report"){
    // O relatório geral tem prioridade; caso inexista ou seja ilegível, os
    // recibos são documentos auxiliares rastreados por ID e data de alteração.
@@ -211,11 +211,17 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    if(signature(sources)!==signature(saved))return true;
    return !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.report_status);
   }
-  const doc=m.documents?.fgts?.[0],detailDoc=m.documents?.fgtsDetail?.[0];
-  return String(ex.fgts_document_id||"")!==String(doc?.id||"")||
-   String(ex.fgts_modified_at||"")!==String(doc?.modifiedAt||"")||
-   String(ex.fgts_detail_document_id||"")!==String(detailDoc?.id||"")||
-   String(ex.fgts_detail_modified_at||"")!==String(detailDoc?.modifiedAt||"")||
+  const doc=m.documents?.fgts?.[0],detailDoc=m.documents?.fgtsDetail?.[0],
+   cppDoc=m.documents?.darf?.[0],
+   annualReport=m.month===12?m.documents?.annual13Report?.[0]:null,
+   annualDarf=m.month===12?m.documents?.annual13Darf?.[0]:null;
+  const changed=(id,modified,source)=>String(id||"")!==String(source?.id||"")||
+   String(modified||"")!==String(source?.modifiedAt||"");
+  return changed(ex.fgts_document_id,ex.fgts_modified_at,doc)||
+   changed(ex.fgts_detail_document_id,ex.fgts_detail_modified_at,detailDoc)||
+   changed(ex.cpp_darf_document_id,ex.cpp_darf_modified_at,cppDoc)||
+   changed(ex.decimo13_document_id,ex.decimo13_modified_at,annualReport)||
+   changed(ex.cpp_13_darf_document_id,ex.cpp_13_darf_modified_at,annualDarf)||
    !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.fgts_status);
  }
  async function pdfLib(){
@@ -277,7 +283,19 @@ export function createFs12({invoke,esc,context,refresh,toast}){
      fgtsTotals:current.fgts_totals||{},fgtsReason:current.fgts_reason||"",
      fgtsDetailDocumentId:current.fgts_detail_document_id||null,
      fgtsDetailStatus:current.fgts_detail_status||"NO_FILE",
-     fgtsDetailTotals:current.fgts_detail_totals||{}};
+     fgtsDetailTotals:current.fgts_detail_totals||{},
+     decimo13DocumentId:current.decimo13_document_id||null,
+     decimo13Status:current.decimo13_status||"NO_FILE",
+     decimo13Totals:current.decimo13_totals||{},
+     decimo13Reason:current.decimo13_reason||"",
+     cppDarfDocumentId:current.cpp_darf_document_id||null,
+     cppDarfStatus:current.cpp_darf_status||"NO_FILE",
+     cppDarfTotals:current.cpp_darf_totals||{},
+     cppDarfReason:current.cpp_darf_reason||"",
+     cpp13DarfDocumentId:current.cpp_13_darf_document_id||null,
+     cpp13Status:current.cpp_13_status||"NO_FILE",
+     cpp13Totals:current.cpp_13_totals||{},
+     cpp13Reason:current.cpp_13_reason||""};
     // Folha: primeiro o relatório geral; se ausente/ilegível, usar recibos.
     if(force||stale(m,"report")){
      const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
@@ -355,6 +373,60 @@ export function createFs12({invoke,esc,context,refresh,toast}){
       }catch(e){
        if(isDriveFailure(e))throw e;
        row.fgtsStatus="ERROR";row.fgtsReason=String(e?.message||"Falha ao ler a guia do FGTS.").slice(0,400);
+      }
+     }
+    }
+    if(force||stale(m,"fgts")){
+     // CPP apurada no DARF do mês: parte empresa (1138) + RAT (1646).
+     const cppDoc=m.documents?.darf?.[0]||null;
+     row.cppDarfDocumentId=cppDoc?.id||null;
+     row.cppDarfTotals={};
+     row.cppDarfStatus=cppDoc?"NO_TOTAL":"NO_FILE";
+     row.cppDarfReason=cppDoc?"DARF ainda não discriminado.":"DARF previdenciário não localizado.";
+     if(cppDoc){
+      try{
+       const read=parseCppDarf(await readPages(cppDoc.id,"darf",targetCompany),
+        {year:m.year,month:m.month});
+       row.cppDarfStatus=read.status;row.cppDarfTotals=read.totals;
+       row.cppDarfReason=read.reason;
+      }catch(e){
+       if(isDriveFailure(e))throw e;
+       row.cppDarfStatus="ERROR";row.cppDarfReason=String(e?.message||"Erro de leitura DARF.");
+      }
+     }
+     // Folha anual e DARF do 13º aparecem APENAS na linha de dezembro,
+     // independentemente do mês em que a primeira parcela foi adiantada.
+     if(m.month===12){
+      const annualDoc=m.documents?.annual13Report?.[0]||null,
+       annualCppDoc=m.documents?.annual13Darf?.[0]||null;
+      row.decimo13DocumentId=annualDoc?.id||null;
+      row.decimo13Status=annualDoc?"NO_TOTAL":"NO_FILE";
+      row.decimo13Totals={};
+      row.decimo13Reason=annualDoc?"13º ainda sem total bruto verificado.":"Folha anual do 13º não localizada.";
+      if(annualDoc){
+       try{
+        const result=parseFolha13(await readPages(annualDoc.id,"report",targetCompany),m.year);
+        row.decimo13Status=result.status;row.decimo13Totals=result.totals;
+        row.decimo13Reason=result.reason;
+       }catch(e){
+        if(isDriveFailure(e))throw e;
+        row.decimo13Status="ERROR";row.decimo13Reason=String(e?.message||"Erro na folha anual do 13º.");
+       }
+      }
+      row.cpp13DarfDocumentId=annualCppDoc?.id||null;
+      row.cpp13Status=annualCppDoc?"NO_TOTAL":"NO_FILE";
+      row.cpp13Totals={};
+      row.cpp13Reason=annualCppDoc?"DARF do 13º sem valores confirmados.":"DARF anual do 13º não localizado.";
+      if(annualCppDoc){
+       try{
+        const result=parseCppDarf(await readPages(annualCppDoc.id,"darf",targetCompany),
+         {year:m.year,month:13});
+        row.cpp13Status=result.status;row.cpp13Totals=result.totals;
+        row.cpp13Reason=result.reason;
+       }catch(e){
+        if(isDriveFailure(e))throw e;
+        row.cpp13Status="ERROR";row.cpp13Reason=String(e?.message||"Erro no DARF do 13º.");
+       }
       }
      }
     }
