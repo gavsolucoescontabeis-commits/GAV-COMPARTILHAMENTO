@@ -164,7 +164,7 @@ const M=["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO",
 const C=[["ADMISSOES","Admissões"],["RESCISOES","Rescisões"],["FERIAS","Férias"],["FOLHA","Folha de Pagamento"],["GUIAS_IMPOSTOS","Guias e Impostos"],["OUTROS","Outros Documentos"]];
 let role="",companies=[],docs=[],links=[],candidates=[],selected="",view="offices",cat="",year=new Date().getFullYear(),month="ALL",session=null,googleToken="",hasDriveSecret=false,notice="",busy=false;
 let previewAsClient=false,clientDocs=[],pilotTestCredential=null;
-let passwordChangeRequired=false,clientManaged=false,officeCanFs12=false,accessPanelOpen=false,accessPanelCompany="",accessStatus=null,clientCredential=null,clientInvite=null;
+let passwordChangeRequired=false,clientManaged=false,officeCanFs12=false,clientFs12CompanyIds=new Set(),accessPanelOpen=false,accessPanelCompany="",accessStatus=null,clientCredential=null,clientInvite=null;
 const invitationHash=location.hash.match(/^#convite=([a-f0-9]{64})$/i);
 let activationToken=invitationHash?.[1]?.toLowerCase()||"",activationCompany=null;
 try{
@@ -205,7 +205,7 @@ let processingData={officeId:"",year:0,month:0,loaded:false,companies:[],total:0
 try{officeId=sessionStorage.getItem("gav-selected-office")||""}catch(_e){}
 const adminView=()=>role==="admin"&&!previewAsClient;
 const officeView=()=>role==="office"&&!previewAsClient;
-const canUseFs12=()=>!passwordChangeRequired&&(adminView()||(officeView()&&officeCanFs12));
+const canUseFs12=()=>!passwordChangeRequired&&(adminView()||(officeView()&&officeCanFs12)||(role==="client"&&clientFs12CompanyIds.size>0));
 const TTM_ALLOCATION_OFFICE_ID="fc028f62-0a92-4e99-a4c9-4253d9438ad2";
 let allocationEnabledIds=new Set();
 const canUseAllocations=()=>!previewAsClient&&!passwordChangeRequired&&(
@@ -357,7 +357,7 @@ async function bootstrap(){
  if(!session){role="";render();return}
  if(session.provider_token)googleToken=session.provider_token;
  try{
-  const me=await api("me");role=me.role;passwordChangeRequired=!!me.passwordChangeRequired;clientManaged=!!me.clientManaged;companies=me.companies||[];officeCanFs12=me.officeCanFs12===true;offices=["admin","office"].includes(role)?(me.offices||[]).sort((a,b)=>(officeSort[a.code]??99)-(officeSort[b.code]??99)):[];links=me.linked||[];candidates=me.candidate||[];syncRuns=me.sync||[];hasDriveSecret=me.driveSecretsConfigured;
+  const me=await api("me");role=me.role;passwordChangeRequired=!!me.passwordChangeRequired;clientManaged=!!me.clientManaged;companies=me.companies||[];officeCanFs12=me.officeCanFs12===true;clientFs12CompanyIds=new Set(me.clientFs12CompanyIds||[]);offices=["admin","office"].includes(role)?(me.offices||[]).sort((a,b)=>(officeSort[a.code]??99)-(officeSort[b.code]??99)):[];links=me.linked||[];candidates=me.candidate||[];syncRuns=me.sync||[];hasDriveSecret=me.driveSecretsConfigured;
   allocationEnabledIds=new Set();
   if(!passwordChangeRequired){
    try{
@@ -464,7 +464,7 @@ function login(){
 }
 const nav=()=>adminView()?[["offices","Escritórios"],["home","Início"],["processing","Processamento"],["fs12","FS12 · Simples"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["drive","Google Drive"],["companies","Empresas"],["office-access","Usuários"]]:
  officeView()?[["home","Central de Documentos"],...(canUseFs12()?[["fs12","FS12 · Simples"]]:[]),["security","Minha senha"]]:
- clientManaged?[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["security","Minha senha"]]:
+ clientManaged?[["home","Início"],...(canUseFs12()?[["fs12","FS12 · Simples"]]:[]),...(canUseAllocations()?[["allocations","Alocações"]]:[]),["security","Minha senha"]]:
  [["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[])];
 function shell(){
  const firm=current(),navLinks=nav(),processingWide=adminView()&&view==="processing";
@@ -647,7 +647,11 @@ function clientAccessHtml(){
  out+='<div class="notice">CNPJ: <strong>'+esc(fmt(info.cnpj))+'</strong> · Situação: <strong>'+esc(status)+'</strong></div><div class="admin-actions" style="margin-top:14px">';
  if(!info.exists||info.needsPasswordChange)out+='<button class="btn btn-dark" data-do="issue-client-invite">Gerar convite para criar senha</button>';
  out+='<button class="btn btn-line" data-do="issue-client-access">'+(info.exists?"Renovar senha provisória":"Senha provisória (alternativa)")+'</button>';
- if(info.active)out+='<button class="btn btn-line" data-do="disable-client-access">Suspender acesso</button>';
+ if(info.active){
+  out+='<button class="btn btn-line" data-do="disable-client-access">Suspender acesso</button>';
+  out+='<button class="btn btn-line" data-do="set-client-fs12" data-enable="'+(!info.fs12Enabled)+'">'+
+    (info.fs12Enabled?"Retirar FS12 deste cliente":"Liberar FS12 deste cliente")+'</button>';
+ }
  out+='<button class="btn btn-line" data-do="close-client-access">Fechar</button></div>';
  if(info.exists&&info.active&&!info.needsPasswordChange){
    const otherIds=new Set((info.linkedCompanies||[]).map(c=>c.id));
@@ -1344,6 +1348,18 @@ async function handle(e){
  if(a==="google"){await google();return}
  if(a==="google-drive"){if(adminView())await google({renewDrive:true});return}
  if(a==="logout"){await pushLogout();try{sessionStorage.removeItem("gav-selected-office");sessionStorage.removeItem("gav-client-company")}catch(_e){}resetSelection();pilotTestCredential=null;previewAsClient=false;clientDocs=[];clearPdfCache();await sb.auth.signOut();session=null;role="";googleToken="";notice="";render();return}
+ if(a==="set-client-fs12"){
+  if(!adminView()||!accessStatus?.active||!accessStatus.exists||accessPanelCompany!==selected)return;
+  const enabled=e.currentTarget.dataset.enable==="true";
+  if(!window.confirm((enabled?"Liberar":"Retirar")+" acesso FS12 para o login do CNPJ "+fmt(current()?.cnpj||"")+
+   "?\n\nEsta permissão valerá somente para a empresa selecionada."))return;
+  await run(async()=>{
+   await api("setClientFs12",{companyId:selected,enabled});
+   accessStatus=await api("clientAccessStatus",{companyId:selected});
+   notice=enabled?"FS12 liberada para este login e empresa.":"FS12 bloqueada para este login e empresa.";
+  });
+  return;
+ }
  if(a==="office-select"){await changeOffice(v);return}
  if(a==="catalog-refresh"){if(role==="admin"&&!previewAsClient)await run(loadOfficeFolders);return}
  if(a==="processing-refresh"){if(adminView())await run(loadProcessing);return}
