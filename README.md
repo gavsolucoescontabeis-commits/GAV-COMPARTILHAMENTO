@@ -335,3 +335,13 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Guia emitida não comprova pagamento. Nenhuma parcela da FS12 definitiva nem rubricas fiscais serão homologadas automaticamente com base nessa leitura.
 - Os arquivos da composição são rastreados por documento e modificação na tabela gav_fs12_extractions, com releitura automática das competências antigas na primeira consulta sob esta versão.
 - Testes de regressão adicionados: mensal+13º; falta de discriminação; total incompatível; duplicação de páginas de categorias não confundida com detalhamento.
+
+
+
+## v0.13.43 — Leitura correta do detalhamento FGTS Digital girado (01/12/2026)
+
+- Diagnóstico em PDF real A.S. Corato novembro/2025: documento do FGTS Digital tem página **girada 90°**. O extrator anterior agrupava os textos pelo eixo original e montava colunas como linhas, falhando na discriminação apesar de o documento trazer **tipo 11 (mensal)** e **tipo 12 (13º)**.
+- Correção: ao ler `fgtsDetail`, converter coordenadas PDF.js por `page.getViewport({scale:1}).convertToViewportPoint(...)` e agrupar pela posição visual. Os demais documentos mantêm sua leitura anterior.
+- Falso alerta não reaparece após nova extração: valores do detalhamento só são marcados conferidos quando mensal + 13º correspondem exatamente ao total da guia. Outras rubricas desconhecidas permanecem sem confirmação automática.
+- `extractor_version=4` invalida o cache antigo `UNVERIFIED` na primeira abertura da FS12. **Não exige digitação nem reabrir individualmente os PDFs**.
+- Teste automatizado reproduz coordenadas PDF de página girada em 90° e exige leitura das linhas de mensal/13º em vez das colunas.
