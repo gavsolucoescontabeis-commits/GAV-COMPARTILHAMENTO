@@ -181,10 +181,29 @@ Deno.serve(async(req:Request)=>{
    const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",[2025,2026]));
    const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",[2025,2026]));
    const extracted=new Map(extracts.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
+   const formula=checked(await db.from("gav_fs12_formulas").select("expression")
+    .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());
    return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
     months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null})),
-    totalCents:totalCents(saved,months),
+    totalCents:totalCents(saved,months),formula:formula?.expression||null,
     note:"Os valores extraídos automaticamente não são cálculos FS12 aprovados e não comprovam pagamento."});
+  }
+  if(action==="saveFormula"){
+   // A autorização da empresa é feita ANTES da seleção da ação, inclusive
+   // para clientes e escritórios; a preferência pertence ao próprio usuário.
+   const expression=String(body.expression||"").trim().toUpperCase();
+   if(!expression||expression.length>240)deny("Fórmula inválida ou muito extensa.",400);
+   const allowed=new Set(["VENCIMENTOS","DECIMO_TERCEIRO","TOTAL_VENCIMENTOS",
+    "BASE_FGTS","BASE_INSS","FGTS_MENSAL","FGTS_13","FGTS_TOTAL",
+    "CPP_EMPRESA","RAT","CPP_13","CPP_TOTAL"]);
+   const tokens=expression.match(/[A-Z_][A-Z0-9_]*|\d+(?:[.,]\d+)?|[()+*/-]/g)||[];
+   if(tokens.length>120||tokens.some(t=>/^[A-Z_]/.test(t)&&!allowed.has(t))||
+      tokens.join("")!==expression.replace(/\s/g,""))
+    deny("Use somente campos conhecidos, números e operadores matemáticos.",400);
+   checked(await db.from("gav_fs12_formulas").upsert({
+    user_id:user.id,company_id:companyId,pa,expression,updated_at:new Date().toISOString()
+   },{onConflict:"user_id,company_id,pa"}).select("user_id").single());
+   return reply({ok:true,expression});
   }
   if(action==="saveExtractionBatch"){
    const rows=body.rows;
