@@ -2,7 +2,7 @@
 import {readFileSync} from "node:fs";
 import {strict as assert} from "node:assert";
 const file=readFileSync(new URL("../fs12-extract.js",import.meta.url),"utf8");
-const {parseFolha,parseFgts,centsBR,parseDctf,parseRecibos,parseFgtsDetalhe}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
+const {parseFolha,parseFgts,centsBR,parseDctf,parseRecibos,parseFgtsDetalhe,groupPdfTextItems}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
 
 assert.equal(centsBR("1.234,56"),123456);
 assert.equal(centsBR("142.345,67"),14234567);
@@ -162,5 +162,37 @@ const rotatedResult=parseFgtsDetalhe(rotatedRows,12800);
 assert.equal(rotatedResult.status,"VERIFIED","Tabela do PDF girado, ordenada visualmente, deve permitir fechamento");
 assert.equal(rotatedResult.totals.fgtsMensalGuiaCents,12000);
 assert.equal(rotatedResult.totals.fgts13GuiaCents,800);
+
+
+
+// Simulação de coordenadas de página girada 90°, a causa do falso alerta.
+// Na origem, as colunas não compartilham Y. No viewport elas viram duas
+// linhas de competência + uma linha total, como no PDF FGTS Digital.
+const mockViewport={convertToViewportPoint:(x,y)=>[y,700-x]};
+const mockItems=[];
+const addVisualRow=(visualY,parts)=>{
+ for(const [visualX,str] of parts){
+  mockItems.push({str,transform:[1,0,0,1,700-visualY,visualX]});
+ }
+};
+addVisualRow(110,[[250,"Relação de Tipos de Valor"]]);
+addVisualRow(115,[[160,"Tipo de Valor"],[360,"Total"]]);
+addVisualRow(131,[
+ [10,"11/2025"],[110,"11 - FGTS mensal"],[250,"1"],
+ [310,"1.500,00"],[390,"120,00"],[460,"0,00"],[510,"0,00"],[560,"0,00"],[610,"120,00"]]);
+addVisualRow(143,[
+ [10,"11/2025"],[110,"12 - FGTS 13° salário"],[250,"1"],
+ [310,"100,00"],[390,"8,00"],[460,"0,00"],[510,"0,00"],[560,"0,00"],[610,"8,00"]]);
+addVisualRow(154,[
+ [225,"Total FGTS"],[310,"1.600,00"],[390,"128,00"],
+ [460,"0,00"],[510,"0,00"],[560,"0,00"],[610,"128,00"]]);
+const sortedRotated=groupPdfTextItems(mockItems,mockViewport);
+assert.ok(sortedRotated.some(l=>/11\/2025 11 - FGTS mensal 1 1\.500,00 120,00/.test(l)),
+ "Colunas do PDF girado devem formar linhas visuais");
+const verifiedRotated=parseFgtsDetalhe([{page:4,lines:sortedRotated}],12800);
+assert.equal(verifiedRotated.status,"VERIFIED",
+ "Falso alerta de composição para PDF girado 90 graus");
+assert.equal(verifiedRotated.totals.fgtsMensalGuiaCents,12000);
+assert.equal(verifiedRotated.totals.fgts13GuiaCents,800);
 
 console.log("FS12: testes de folha, recibos e FGTS concluídos (sem aprovar critério fiscal).");
