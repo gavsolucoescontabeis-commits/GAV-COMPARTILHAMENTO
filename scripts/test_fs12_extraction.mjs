@@ -2,7 +2,7 @@
 import {readFileSync} from "node:fs";
 import {strict as assert} from "node:assert";
 const file=readFileSync(new URL("../fs12-extract.js",import.meta.url),"utf8");
-const {parseFolha,parseFgts,centsBR,parseDctf,parseRecibos,parseFgtsDetalhe,groupPdfTextItems}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
+const {parseFolha,parseFgts,centsBR,parseDctf,parseRecibos,parseFgtsDetalhe,groupPdfTextItems,parseFolha13,parseCppDarf}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
 
 assert.equal(centsBR("1.234,56"),123456);
 assert.equal(centsBR("142.345,67"),14234567);
@@ -195,4 +195,72 @@ assert.equal(verifiedRotated.status,"VERIFIED",
 assert.equal(verifiedRotated.totals.fgtsMensalGuiaCents,12000);
 assert.equal(verifiedRotated.totals.fgts13GuiaCents,800);
 
-console.log("FS12: testes de folha, recibos e FGTS concluídos (sem aprovar critério fiscal).");
+
+
+// Cálculo documental CPP/GILRAT a partir de DARFs emitidos: não comprova
+// pagamento. Valores fictícios e códigos iguais aos oficiais (1138/1646).
+const normalDarf={page:1,lines:[
+ "DOCUMENTO DE ARRECADAÇÃO DE RECEITAS FEDERAIS",
+ "Novembro/2025 19/12/2025",
+ "Código Denominação Principal Multa Juros Total",
+ "1082 CONTR PREV DESCONTA SEGURADO-EMPREGADO/AVULSO 75,00 75,00",
+ "1138 CONTRIB PREVIDENCIÁRIA EMPRESA/EMPREGADOR 200,00 200,00",
+ "01 CP PATRONAL - EMPREGADOS/AVULSOS",
+ "PA:11/2025 Vencimento:19/12/2025",
+ "1646 CONTRIB PREV RISCO AMBIENTAL/APOSENT ESPECIAL 10,00 10,00",
+ "01 CP PATRONAL - GILRAT AJUSTADO",
+ "PA:11/2025 Vencimento:19/12/2025",
+ "2910 OUTRAS ENTIDADES E FUNDOS 45,00 45,00",
+ "Totais 330,00 330,00"
+]};
+const cppNormal=parseCppDarf([normalDarf],{year:2025,month:11});
+assert.equal(cppNormal.status,"OK","DARF mensal deve identificar os dois códigos");
+assert.deepEqual(cppNormal.totals,{
+ cppEmpresaCents:20000,cppRatCents:1000,cppTotalCents:21000
+},"INSS do empregado e terceiros não integram CPP+RAT");
+assert.equal(parseCppDarf([normalDarf],{year:2025,month:12}).status,"NO_TOTAL",
+ "Nunca considerar DARF de novembro na competência dezembro");
+const annualDarf={page:1,lines:[
+ "Documento de Arrecadação de Receitas Federais",
+ "13º salário",
+ "Período de Apuração 2025",
+ "1082 CONTR PREV DESCONTA SEGURADO 18,75 18,75",
+ "21 CP SEGURADOS - 13 SALÁRIO",
+ "1138 CONTRIB PREVIDENCIÁRIA EMPRESA/EMPREGADOR 50,00 50,00",
+ "21 CP PATRONAL - EMPREGADOS - 13 SALÁRIO",
+ "1646 CONTRIB PREV RISCO AMBIENTAL/APOSENT ESPECIAL 2,50 2,50",
+ "21 CP PATRONAL - GILRAT AJUSTADO - 13 SALÁRIO",
+ "Totais 71,25 71,25"
+]};
+const cpp13=parseCppDarf([annualDarf],{year:2025,month:13});
+assert.equal(cpp13.status,"OK","DARF anual de 13º deve ser aceito isoladamente");
+assert.equal(cpp13.totals.cppEmpresaCents,5000);
+assert.equal(cpp13.totals.cppRatCents,250);
+assert.equal(cpp13.totals.cppTotalCents,5250);
+assert.equal(parseCppDarf([annualDarf],{year:2025,month:11}).status,"NO_TOTAL",
+ "Documento anual nunca deve ser confundido com DARF mensal");
+const noRat=parseCppDarf([{page:1,lines:[
+ "Novembro/2025","1138 CONTRIB PREVIDENCIÁRIA EMPRESA/EMPREGADOR 300,00 300,00"
+]}],{year:2025,month:11});
+assert.equal(noRat.status,"PARTIAL");
+assert.equal(noRat.totals.cppRatCents,null,"RAT ausente não vira zero estimado");
+assert.equal(noRat.totals.cppTotalCents,null,"Não totalizar patronal com RAT não identificado");
+const annualPayroll={page:2,lines:[
+ "IMAGEM DA FOLHA DE PAGAMENTO - TOTAIS - 2A. PARCELA 13.SAL/2025",
+ "200 2A. PARCELA 13. SALARIO 3,00 250,00 C",
+ "973 DESCONTO DA 1A.PARCELA 0,00 83,33 D",
+ "TOTAL DE VENCIMENTOS 250,00",
+ "TOTAL DE DESCONTOS 102,08",
+ "BASE DE CALCULO INSS EMPR 250,00",
+ "BASE DE CALCULO FGTS 166,67",
+ "VALOR DO FGTS DO MES 13,33"
+]};
+const annualSalary=parseFolha13([annualPayroll],2025);
+assert.equal(annualSalary.status,"OK");
+assert.equal(annualSalary.totals.decimo13BrutoCents,25000,
+ "Valor integral bruto, não somente a segunda parcela líquida nem 1ª+2ª repetida");
+assert.equal(parseFolha13([annualPayroll],2026).status,"NO_TOTAL","Ano da folha anual deve coincidir");
+assert.equal(parseFolha13([{page:1,lines:["TOTAL DE VENCIMENTOS 250,00"]}],2025).status,"NO_TOTAL",
+ "Não confundir folha normal com folha anual de 13º");
+
+console.log("FS12: testes de folha, recibos, FGTS, CPP e 13º concluídos (sem homologar critério fiscal).");
