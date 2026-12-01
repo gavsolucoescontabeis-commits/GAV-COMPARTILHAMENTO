@@ -1,5 +1,5 @@
 {
-  "version": "0.13.45",
+  "version": "0.13.46",
   "release": "2026-12-01",
-  "notes": "Correção da leitura CPP nos DARFs quando códigos 1138/1646 e valores ficam em linhas separadas no PDF. Reprocessamento automático, sem estimar RAT. Painel FS12 simplificado sem avisos repetitivos, Fontes ou coluna final vazia."
+  "notes": "FS12: tabela mais compacta com 13 colunas. Removidas Conferência FGTS, Base INSS recibos e FGTS calculado. Permanecem Base FGTS, Base INSS empresa, FGTS mensal/13º/total da guia, CPP empresa, RAT, CPP 13º e CPP total. CSV acompanha a mesma organização. Sem alteração dos cálculos ou da extração."
 }
