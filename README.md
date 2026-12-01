@@ -345,3 +345,16 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Falso alerta não reaparece após nova extração: valores do detalhamento só são marcados conferidos quando mensal + 13º correspondem exatamente ao total da guia. Outras rubricas desconhecidas permanecem sem confirmação automática.
 - `extractor_version=4` invalida o cache antigo `UNVERIFIED` na primeira abertura da FS12. **Não exige digitação nem reabrir individualmente os PDFs**.
 - Teste automatizado reproduz coordenadas PDF de página girada em 90° e exige leitura das linhas de mensal/13º em vez das colunas.
+
+
+
+## v0.13.44 — FS12: 13º integral, CPP parte empresa e RAT separados (01/12/2026)
+
+- Folha mensal e **13º bruto anual** exibidos separadamente; resumo da segunda parcela da folha anual é associado exclusivamente à competência **dezembro**. A primeira parcela, descontada na folha anual, **não é adicionada novamente**. Total mensal + 13º é uma referência DOCUMENTAL, não FS12 fiscal concluída.
+- **CPP previdenciária apurada** extraída dos DARFs: **código 1138** (contribuição patronal empresa) e **código 1646** (GILRAT/RAT ajustado pelo FAP). O total é a soma dos dois PRINCIPAIS. INSS do segurado 1082 e contribuições de terceiros não são incluídos.
+- Na competência dezembro, os componentes **mensal e anual do 13º** de cada código são agregados para uma única totalização documental, com a parcela anual visível em **CPP 13º incluída**; esta última não deve ser novamente somada ao total.
+- **Não calcular RAT presumindo 1%, 2% ou 3%** quando o documento não discriminar 1646; sem 1138/1646 a totalização é incompleta (—), e não zero.
+- 13º anual 2025 está indexado em `X2025/132025`, recuperado pela própria empresa e ligado apenas a dezembro/2025; o aplicativo não requer nova organização de pastas.
+- O cálculo de FS12 definitivo baseado em **valores efetivamente recolhidos**, e a CPP dentro de DAS/atividades tributadas em anexos diferentes, permanecem sujeitos à validação fiscal e não se confundem com esse levantamento de valores APURADOS.
+- Persistência versionada no Supabase (`gav_fs12_extractions`), referências individuais para relatórios e DARFs, validação estrita de escopo e de `month=13` no servidor. `extractor_version=5` refaz a leitura dos meses ao abrir a FS12.
+- Testes: `scripts/test_fs12_extraction.mjs` e `scripts/test_fs12_cpp_preview.mjs`, incluindo 1138/1646, exclusão de segurados/terceiros, competência errada, RAT ausente, 13º sem dupla contagem e composição de dezembro na tabela/CSV.
