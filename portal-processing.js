@@ -105,9 +105,16 @@ export function buildProcessingPage({data,officeLabel,officePicker,processingYea
   return mark(ev.dctf||ev.gps,ev.dctf?"DCTFWeb":"GPS");
  };
  const open=c=>'<div><button type="button" class="btn btn-line btn-small" data-do="pick" data-val="'+esc(c.id)+'">Abrir</button></div>';
+ // Marcação permanente por empresa, sem modificar situação das obrigações.
+ const gavSystemCell=c=>'<div class="gav-process-gav-cell"><label class="gav-process-gav-mark'+
+  (c.payrollSystemGav?' is-checked':'')+'" title="Empresa com folha no Sistema GAV Folha RH. Válido para todas as competências.">'+
+  '<input type="checkbox" data-gav-payroll-id="'+esc(c.id)+'" '+
+  (c.payrollSystemGav?'checked ':'')+
+  'aria-label="Sistema GAV Folha RH — '+esc(c.legalName)+'">'+
+  '<span>Sistema GAV</span></label></div>';
  const folharow=c=>{
   const ev=c.evidence||{};
-  return '<div class="gav-process-row gav-process-payroll-row'+(c.status==="SEM_MOVIMENTO"?" is-without-movement":"")+'">'+companyCell(c)+
+  return '<div class="gav-process-row gav-process-payroll-row'+(c.status==="SEM_MOVIMENTO"?" is-without-movement":"")+'">'+companyCell(c)+gavSystemCell(c)+
    '<div>'+payrollCell(c)+'</div><div>'+obligationCell(c,"INSS")+'</div><div>'+obligationCell(c,"FGTS")+'</div>'+
    '<div>'+receiptGps(c)+'</div>'+statusCell(c)+open(c)+'</div>';
  };
@@ -141,7 +148,7 @@ export function buildProcessingPage({data,officeLabel,officePicker,processingYea
    (selected===f.id?' is-active':'')+'" aria-pressed="'+(selected===f.id)+'">'+
    esc(f.name)+' <strong>'+f.count+'</strong></button>').join("")+'</div>';
  html+='<div class="card gav-process-table gav-process-table-scroll"><div class="gav-process-row gav-process-header gav-process-payroll-row">'+
-  '<span>Empresa</span><span>Recibos / Relatório Folha<small>'+(processingMonth===13?"1ª parcela destacada":"Ambos necessários")+'</small></span>'+
+  '<span>Empresa</span><span>Sistema<small>GAV Folha RH</small></span><span>Recibos / Relatório Folha<small>'+(processingMonth===13?"1ª parcela destacada":"Ambos necessários")+'</small></span>'+
   '<span>DARF de INSS</span><span>FGTS mensal</span><span>Recibo DCTFWeb<small>ou GPS</small></span>'+
   '<span>Situação das obrigações</span><span>Abrir</span></div>'+
   (visible.length?visible.map(folharow).join(""):'<div class="gav-process-empty">Nenhuma folha nesta seleção. Escolha outro filtro ou competência.</div>')+'</div></section>';
@@ -152,6 +159,7 @@ export function buildProcessingPage({data,officeLabel,officePicker,processingYea
  html+='<div class="card gav-process-table gav-process-table-scroll"><div class="gav-process-row gav-process-header gav-process-installment-row">'+
   '<span>Empresa</span><span>DARF de parcelamento</span><span>Situação</span><span>Abrir</span></div>'+
   (parcels.length?parcels.map(parcelrow).join(""):'<div class="gav-process-empty">Nenhum parcelamento configurado neste escritório.</div>')+'</div></section>';
+ html+='<p class="gav-process-note"><strong>Sistema GAV:</strong> marcador permanente por empresa, válido para todas as competências e sem alterar obrigações ou documentos.</p>';
  html+='<p class="gav-process-note"><strong>Conferência documental:</strong> Verde em recibos/relatório indica arquivos localizados na competência, não envio ao eSocial nem pagamento. O fechamento mantém os critérios existentes: DARF de INSS + FGTS mensal, ou recibo DCTFWeb, ou GPS; quando autorizadas pela GAV, as justificativas de INSS zerado ou FGTS sem guia substituem exclusivamente a guia correspondente na competência. Parcelamentos dependem do DARF mensal; FGTS rescisório, relatório FGTS e declaração DCTFWeb sem recibo não concluem a folha. Justificativas são controles internos, não comprovam pagamento nem envio; sem movimento é controle distinto. Dados baseados nos documentos já indexados no Drive.</p>';
  return html+'</div>';
 }
