@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe} from "./fs12-extract.js?v=0.13.42";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,groupPdfTextItems} from "./fs12-extract.js?v=0.13.43";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
@@ -227,29 +227,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     // PDF nesses arquivos lê COLUNAS como linhas e perde códigos 11/12.
     // O viewport transforma as coordenadas para a orientação VISUAL.
     const viewport=type==="fgtsDetail"?page.getViewport({scale:1}):null;
-    const positions=[];
-    for(const item of txt.items){
-     if(!item?.str)continue;
-     let x=Number(item.transform?.[4]||0),y=Number(item.transform?.[5]||0);
-     if(viewport)[x,y]=viewport.convertToViewportPoint(x,y);
-     positions.push({x,y,s:String(item.str||"")});
-    }
-    // Após rotação, Y aumenta de cima para baixo (ordem ascendente).
-    // No modo legado das outras fontes, Y cresce de baixo para cima.
-    positions.sort((a,b)=>(viewport?a.y-b.y:b.y-a.y)||a.x-b.x);
-    const grouped=[];
-    const tolerance=viewport?2.3:0.51;
-    for(const part of positions){
-     let line=grouped.at(-1);
-     if(!line||Math.abs(line.y-part.y)>tolerance){
-      line={y:part.y,parts:[]};
-      grouped.push(line);
-     }
-     line.parts.push(part);
-    }
-    const lines=grouped
-     .map(line=>line.parts.sort((a,b)=>a.x-b.x).map(x=>x.s).join(" ").trim())
-     .filter(Boolean);
+    const lines=groupPdfTextItems(txt.items,viewport);
     pages.push({page:n,lines});
    }
    return pages;
