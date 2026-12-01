@@ -57,11 +57,25 @@ Deno.serve(async req=>{
   const isAdmin=!!isOwner&&adminRows.length>0;
   const members=check(await supa.from("gav_memberships").select("company_id,password_change_required").eq("user_id",user.id).eq("active",true));
   const companyIds=members.map((m:any)=>m.company_id);
+  // Perfis dos escritórios são independentes das contas individuais dos CNPJs.
+  // Toda empresa autorizada precisa pertencer AO ESCRITÓRIO do usuário, no banco.
+  const officeMember=!isAdmin?check(await supa.from("gav_office_users")
+    .select("office_id,active,can_documents,can_fs12,password_change_required")
+    .eq("user_id",user.id).eq("active",true).maybeSingle()):null;
+  const isOffice=!!officeMember&&user.app_metadata?.gav_account_kind==="office";
+  const officeCompanyRows=isOffice?check(await supa.from("gav_companies")
+    .select("id").eq("office_id",officeMember.office_id).eq("is_active",true)):[];
+  const officeCompanyIds=new Set(officeCompanyRows.map((c:any)=>c.id));
   const b=await req.json(),action=String(b.action||""),companyId=String(b.companyId||"");
   const adminOnly=()=>{if(!isAdmin)error("Somente administrador GAV.",403)};
-  const companyOnly=()=>{if(!isAdmin&&!companyIds.includes(companyId))error("Empresa não autorizada.",403)};
-
-  const changeRequired=!isAdmin&&(user.app_metadata?.gav_password_change_required===true||members.some((m:any)=>m.password_change_required));
+  const companyOnly=()=>{
+   if(isAdmin)return;
+   if(isOffice&&officeMember.can_documents&&officeCompanyIds.has(companyId))return;
+   if(!isOffice&&companyIds.includes(companyId))return;
+   error("Empresa não autorizada.",403);
+  };
+  const changeRequired=!isAdmin&&(user.app_metadata?.gav_password_change_required===true||
+   (isOffice?officeMember.password_change_required:members.some((m:any)=>m.password_change_required)));
   if(action==="changeClientPassword"){
    if(isAdmin||user.app_metadata?.gav_account_kind!=="client"||
      !companyIds.includes(String(user.app_metadata?.gav_company_id||"")))
@@ -187,14 +201,28 @@ Deno.serve(async req=>{
    return reply({ok:true,cnpj:company.cnpj,password,needsPasswordChange:true,initial:!existing});
   }
   if(action==="me"){
-   const companies=isAdmin?check(await supa.from("gav_companies").select("id,code,cnpj,legal_name,folder_label,office_id,is_active").order("code")):companyIds.length?check(await supa.from("gav_companies").select("id,code,cnpj,legal_name,folder_label,office_id,is_active").in("id",companyIds)):[];
-   const offices=isAdmin?check(await supa.from("gav_offices").select("id,code,display_name").order("code")):[];
+   if(!isAdmin&&!isOffice&&user.app_metadata?.gav_account_kind!=="client")
+    error("Usuário sem perfil autorizado.",403);
+   if(!isAdmin&&!isOffice&&!companyIds.length)error("Nenhuma empresa autorizada.",403);
+   const companySelect="id,code,cnpj,legal_name,folder_label,office_id,is_active";
+   const companies=isAdmin?check(await supa.from("gav_companies").select(companySelect).order("code")):
+    isOffice?check(await supa.from("gav_companies").select(companySelect)
+     .eq("office_id",officeMember.office_id).eq("is_active",true).order("code")):
+    companyIds.length?check(await supa.from("gav_companies").select(companySelect).in("id",companyIds)):[];
+   const offices=isAdmin?check(await supa.from("gav_offices").select("id,code,display_name").order("code")):
+    isOffice?check(await supa.from("gav_offices").select("id,code,display_name")
+     .eq("id",officeMember.office_id)):[]; 
    const linked=isAdmin?check(await supa.from("gav_drive_folders").select("company_id,is_active,auto_publish_new,last_synced_at,last_indexed_count").eq("is_active",true)):[];
    const candidate=isAdmin?check(await supa.from("gav_drive_candidates").select("company_id,label,verified_at")):[];
    const sync=isAdmin?check(await supa.from("gav_sync_runs")
     .select("company_id,state,indexed_count,started_at,finished_at,error_safe")
     .order("started_at",{ascending:false}).limit(250)):[];
-   return reply({role:isAdmin?"admin":"client",primaryCompanyId:!isAdmin?String(user.app_metadata?.gav_company_id||""):"",passwordChangeRequired:changeRequired,clientManaged:!isAdmin&&user.app_metadata?.gav_account_kind==="client",offices,companies,linked,candidate,sync,driveSecretsConfigured:!!(Deno.env.get("GOOGLE_OAUTH_CLIENT_ID")&&Deno.env.get("GOOGLE_OAUTH_CLIENT_SECRET"))});
+   return reply({role:isAdmin?"admin":isOffice?"office":"client",
+     officeScope:isOffice?officeMember.office_id:null,
+     officeCanFs12:isOffice?officeMember.can_fs12===true:false,
+     primaryCompanyId:!isAdmin?String(user.app_metadata?.gav_company_id||""):"",
+     passwordChangeRequired:changeRequired,clientManaged:!isAdmin&&!isOffice&&user.app_metadata?.gav_account_kind==="client",
+     offices,companies,linked,candidate,sync,driveSecretsConfigured:!!(Deno.env.get("GOOGLE_OAUTH_CLIENT_ID")&&Deno.env.get("GOOGLE_OAUTH_CLIENT_SECRET"))});
   }
   if(action==="documents"){
    companyOnly();
