@@ -16,7 +16,7 @@ for(let i=0;i<12;i++){
  const date=new Date(Date.UTC(2025,10+i,1));
  const year=date.getUTCFullYear(),month=date.getUTCMonth()+1,dec=month===12;
  const ex={
-  extractor_version:5,report_status:"OK",fgts_status:"OK",
+  extractor_version:6,report_status:"OK",fgts_status:"OK",
   report_totals:{vencimentosCents:100000,fgtsCalculadoCents:8000},
   fgts_totals:{fgtsGuiaCents:8000},
   report_sources:[],fgts_detail_status:"NO_FILE",
@@ -34,10 +34,22 @@ for(let i=0;i<12;i++){
 }
 const officeId="11111111-1111-4111-8111-111111111111";
 const companyId="22222222-2222-4222-8222-222222222222";
+let savedExpression=null;
 const fs12=createFs12({
- invoke:async(_,action)=>action==="overview"?{
-  companies:[{id:companyId,code:"005",legalName:"EMPRESA FICTÍCIA",cnpj:"00000000000000"}]
- }:{company:{legalName:"EMPRESA FICTÍCIA",cnpj:"00000000000000"},months},
+ invoke:async(_,action,payload)=>{
+  if(action==="overview")return {
+   companies:[{id:companyId,code:"005",legalName:"EMPRESA FICTÍCIA",cnpj:"00000000000000"}]
+  };
+  if(action==="saveFormula"){
+   assert.equal(payload.pa,"2026-11");
+   assert.equal(payload.companyId,companyId);
+   savedExpression=payload.expression;
+   return {ok:true,expression:savedExpression};
+  }
+  if(action==="company")return {company:{legalName:"EMPRESA FICTÍCIA",cnpj:"00000000000000"},
+   months,formula:savedExpression};
+  throw Error("Ação inesperada: "+action);
+ },
  esc:x=>String(x).replace(/&/g,"&amp;").replace(/"/g,"&quot;"),
  context:()=>({offices:[{id:officeId,display_name:"REL GAV"}],officeId,admin:true}),
  refresh:()=>{},toast:()=>{}
@@ -133,5 +145,33 @@ assert.ok(csvRows.at(-1).at(-1).includes("15782,50"),"Total PGDAS-D calculado na
  URL.createObjectURL=create;URL.revokeObjectURL=revoke;
  globalThis.setTimeout=oldTimeout;globalThis.document=prevDocument;
 }
+
+
+
+// Configuração personalizável e persistida por usuário/empresa/PA (mock da API):
+// botão Configurar -> campo manual -> Salvar -> recarregar a empresa.
+let openFormula,saveFormula,manualChange;
+fs12.attach({
+ querySelector:selector=>selector==="#fs12-formula-input"?
+  {addEventListener:(_event,fn)=>{manualChange=fn;}}:null,
+ querySelectorAll:selector=>selector==="[data-fs]"?[
+  {dataset:{fs:"formula"},addEventListener:(_event,fn)=>{openFormula=fn;}},
+  {dataset:{fs:"save-formula"},addEventListener:(_event,fn)=>{saveFormula=fn;}}
+ ]:[]
+});
+assert.equal(typeof openFormula,"function");
+openFormula();
+const formulaPanel=fs12.page();
+assert.ok(formulaPanel.includes('id="fs12-formula-input"'));
+assert.ok(formulaPanel.includes("TOTAL_VENCIMENTOS + FGTS_TOTAL + CPP_TOTAL"));
+assert.equal(typeof manualChange,"function");
+manualChange({target:{value:"CPP_EMPRESA + RAT"}});
+saveFormula();
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(savedExpression,"CPP_EMPRESA + RAT","Fórmula personalizada persistida no servidor");
+const pgdasUi=fs12.page();
+assert.ok(pgdasUi.includes("2.572,50"),"Novo total calcula 12xCPP mensal + CPP13");
+await fs12.load();
+assert.ok(fs12.page().includes("2.572,50"),"Fórmula persiste ao recarregar o período/empresa");
 
 console.log("FS12: prévia anual 13º e CPP/RAT por mês sem dupla contagem — OK.");
