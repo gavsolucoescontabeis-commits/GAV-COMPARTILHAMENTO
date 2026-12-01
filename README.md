@@ -377,3 +377,11 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Exportação CSV espelha os mesmos 13 campos (cabeçalho, competências e total), sem colunas antigas.
 - **Sem alterações** na extração, nos cálculos, nos acessos ou na persistência da FS12. Reprocessamento não é necessário para aplicar o novo layout.
 - Testes automatizados validam 13 cabeçalhos, 13 campos por linha e no CSV, exemplos de CPP mensal/13º e redução do espaço horizontal.
+
+
+## v0.13.47 — Visibilidade dos totais de 12 meses (01/12/2026)
+
+- Na célula de total da primeira coluna aparecem, em linhas distintas, **TOTAL** e **12 MESES**.
+- Largura da coluna Competência reduzida de 82 para **74 px** e largura mínima da tabela de 1220 para **1200 px**.
+- Mantidas as divisórias verticais em todas as células dos totais, com separadores mais fortes nos grupos de vencimentos, bases, FGTS e CPP.
+- Sem alteração de cálculos, informações ou exportação. Teste de regressão para o rótulo, largura e separadores.
