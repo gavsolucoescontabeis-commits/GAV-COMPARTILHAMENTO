@@ -293,3 +293,13 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - A escolha é global para **todos os escritórios**, preservada após trocar de escritório, voltar ao painel, atualizar a página ou fechar e reabrir o portal no mesmo navegador. Ao acessar pela primeira vez, continua a usar o mês anterior como padrão, até a primeira escolha explícita.
 - Aceita o mês 13 (décimo terceiro); preferências inválidas ou indisponibilidade do armazenamento não impedem o funcionamento, e o fallback segue intacto.
 - Testes automatizados: `scripts/test_processing_competence.mjs`, validados no workflow GitHub Pages. Não modifica obrigações, documentos, Drive, cálculo FS12, acessos ou banco de dados.
+
+
+## v0.13.39 — Sistema GAV na tabela de Processamento (01/12/2026)
+
+- Novo **checkbox "Sistema GAV" por empresa**, visível somente no Processamento administrativo, na tabela da Folha. Identifica empresas cuja folha já é preparada no GAV Folha RH, evitando processamento duplicado em outro sistema.
+- **Marcação permanente por empresa**, independente de ano e competência. Ao mudar de escritório, mês, atualizar ou entrar novamente, a opção permanece no banco de dados. Pode desmarcar quando necessário.
+- Gravação protegida pela função administrativa \`gav-processing-summary\`, com validação de usuário, empresa, escritório e serviço FOLHA confirmado; confirmação visual apenas após resposta do servidor. Nenhuma configuração ou dado é enviado ao aplicativo GAV Folha RH.
+- Pequena redução nos botões, cartões e espaçamentos para acomodar a nova coluna sem prejudicar o restante do controle.
+- Não altera regras existentes de obrigações, FGTS, DARF, DCTFWeb, sem movimento, situação da folha, classificação de arquivos, separação de escritórios ou acessos de clientes. Todas as empresas começam desmarcadas até a administração indicá-las.
+- Teste \`scripts/test_processing_payroll_system.mjs\` integrado à publicação GitHub Pages.
