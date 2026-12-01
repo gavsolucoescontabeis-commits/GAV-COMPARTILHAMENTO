@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,groupPdfTextItems} from "./fs12-extract.js?v=0.13.44";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,groupPdfTextItems} from "./fs12-extract.js?v=0.13.45";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
