@@ -2,7 +2,7 @@
 import {readFileSync} from "node:fs";
 import {strict as assert} from "node:assert";
 const file=readFileSync(new URL("../fs12-extract.js",import.meta.url),"utf8");
-const {parseFolha,parseFgts,centsBR,parseDctf}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
+const {parseFolha,parseFgts,centsBR,parseDctf,parseRecibos}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
 
 assert.equal(centsBR("1.234,56"),123456);
 assert.equal(centsBR("142.345,67"),14234567);
@@ -58,4 +58,61 @@ const dctf=parseDctf([{page:1,lines:[
 assert.equal(dctf.codes.length,1,"Segurados não são contribuição patronal");
 assert.equal(dctf.codes[0].debitCents,412345);
 
-console.log("FS12: testes de extração concluídos (sem aprovar critério fiscal).");
+
+
+// Fallback de recibos com duas vias iguais do mesmo funcionário.
+// Valores são inteiramente fictícios (não há dados de empregados reais nos testes).
+const fakeReceipt=(id,totals="1.234,56 234,56",period="Nov/2025")=>[
+ "RECIBO DE PAGAMENTO DE SALÁRIO Mês de Referência",
+ period,
+ "Folha 01 Empresa Empresa Teste Ltda",
+ "Num.Recibo "+id,
+ "Código "+id.slice(-5),
+ "Nome do Funcionário FUNCIONÁRIO FICTÍCIO",
+ "Código Descrição do Evento Referência Vencimentos Descontos",
+ "Banco para Depósito TOTAIS: "+totals,
+ "VALOR LÍQUIDO: 1.000,00",
+ "Salário Contrib. INSS",
+ "1.234,56",
+ "Base de Cálculo FGTS",
+ "1.234,56",
+ "Valor FGTS do mês",
+ "98,76"
+];
+const employeeOne=fakeReceipt("00-01.01-0000-00001");
+const employeeTwo=fakeReceipt("00-01.01-0000-00002");
+const parsedReceipts=parseRecibos([{
+ id:"11111111-1111-4111-8111-111111111111",name:"RECIBO 112025.pdf",pages:[
+  {page:1,lines:employeeOne},{page:2,lines:employeeOne},
+  {page:3,lines:employeeTwo},{page:4,lines:employeeTwo}
+ ]
+}],{year:2025,month:11});
+assert.equal(parsedReceipts.status,"OK");
+assert.equal(parsedReceipts.totals.receiptCount,2,"Duas vias de cada funcionário não devem quadruplicar valores");
+assert.equal(parsedReceipts.totals.vencimentosCents,246912);
+assert.equal(parsedReceipts.totals.baseFgtsCents,246912);
+assert.equal(parsedReceipts.totals.baseInssFuncCents,246912);
+assert.equal(parsedReceipts.totals.fgtsCalculadoCents,19752);
+assert.equal(parsedReceipts.totals.baseInssEmpCents,undefined,"Base individual não é CPP");
+assert.equal(parsedReceipts.sources.length,1,"PDF de origem rastreável");
+
+const wrongMonth=parseRecibos([{
+ id:"22222222-2222-4222-8222-222222222222",name:"RECIBO 112025.pdf",
+ pages:[{page:1,lines:fakeReceipt("00-01.01-0000-00003","1.234,56 234,56","Dez/2025")}]
+}],{year:2025,month:11});
+assert.equal(wrongMonth.status,"NO_TOTAL","Recibo de dezembro em pasta de novembro não pode contaminar valores");
+const conflicting=parseRecibos([{
+ id:"33333333-3333-4333-8333-333333333333",name:"RECIBO 112025.pdf",pages:[
+  {page:1,lines:employeeOne},
+  {page:2,lines:fakeReceipt("00-01.01-0000-00001","9.999,00 234,56")}
+ ]
+}],{year:2025,month:11});
+assert.equal(conflicting.status,"NO_TOTAL","Duas vias diferentes do mesmo recibo exigem conferência");
+const withoutReceipt=parseRecibos([{
+ id:"44444444-4444-4444-8444-444444444444",name:"FGTS 112025.pdf",pages:[
+  {page:1,lines:["Total FGTS 4.000,00"]}
+ ]
+}],{year:2025,month:11});
+assert.equal(withoutReceipt.status,"NO_TOTAL","Base FGTS da guia não vira automaticamente salário");
+
+console.log("FS12: testes de folha, recibos e FGTS concluídos (sem aprovar critério fiscal).");
