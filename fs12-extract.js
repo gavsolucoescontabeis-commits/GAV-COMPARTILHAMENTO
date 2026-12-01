@@ -215,3 +215,89 @@ export function groupPdfTextItems(items,viewport=null){
  }
  return grouped.map(line=>line.parts.sort((a,b)=>a.x-b.x).map(x=>x.s).join(" ").trim()).filter(Boolean);
 }
+
+
+/**
+ * Leitura DOCUMENTAL do resumo anual da folha de 13º (2ª parcela).
+ * O relatório do exemplo mostra o valor bruto integral do 13º em "TOTAL DE
+ * VENCIMENTOS" e o adiantamento da 1ª parcela como DESCONTO. O desconto não
+ * reduz o valor bruto e não é adicionado uma segunda vez.
+ * Outros leiautes sem resumo válido permanecem pendentes (sem presunção).
+ */
+export function parseFolha13(pages,expectedYear){
+ const all=(pages||[]).flatMap(p=>p.lines||[]);
+ const full=normalize(all.join(" "));
+ const year=Number(expectedYear);
+ if(!Number.isInteger(year)||year<2000||year>2100){
+  return {status:"NO_TOTAL",totals:{},reason:"Ano do 13º inválido."};
+ }
+ const is13=/\b13\b[\s\S]{0,30}\b(SAL|SALARIO)\b|\bDECIMO TERCEIRO\b/.test(full);
+ const isSecond=/\b(2A|2ª|2O|SEGUNDA)\b[\s\S]{0,25}\bPARCELA\b/.test(full);
+ const hasYear=new RegExp("\\b"+year+"\\b").test(full);
+ if(!is13||!isSecond||!hasYear){
+  return {status:"NO_TOTAL",totals:{},
+   reason:"Folha anual do 13º não identificada com segunda parcela e ano correto."};
+ }
+ const base=parseFolha(pages);
+ if(base.status!=="OK"||!Number.isSafeInteger(base.totals?.vencimentosCents)){
+  return {status:"NO_TOTAL",totals:{},
+   reason:"Total bruto do 13º não localizado no resumo da segunda parcela."};
+ }
+ return {status:"OK",totals:{decimo13BrutoCents:base.totals.vencimentosCents},
+  reason:"13º bruto integral do resumo da folha anual; adiantamento da primeira parcela não somado."};
+}
+
+/**
+ * DARF previdenciário: valores de PRINCIPAL (apurado, não pago).
+ * 1138 = contribuição patronal da empresa; 1646 = GILRAT/RAT ajustado.
+ * Ignora 1082 (segurado empregado), outras entidades/terceiros e encargos
+ * financeiros. Nunca inventa RAT nem deduz FAP a partir da base da folha.
+ */
+export function parseCppDarf(pages,expected={}) {
+ const raw=(pages||[]).flatMap(p=>p.lines||[]).map(x=>String(x||""));
+ const norm=normalize(raw.join(" "));
+ const year=Number(expected.year),month=Number(expected.month);
+ if(!Number.isInteger(year)||year<2000||year>2100||
+    !Number.isInteger(month)||month<1||month>13){
+  return {status:"NO_TOTAL",totals:{},reason:"Competência DARF inválida."};
+ }
+ const annual=month===13;
+ if(annual){
+  if(!/\b13\b\s*SALARIO\b/.test(norm)||!new RegExp("\\b"+year+"\\b").test(norm))
+   return {status:"NO_TOTAL",totals:{},reason:"DARF anual do 13º não identificado."};
+ }else{
+  const months=["","JANEIRO","FEVEREIRO","MARCO","ABRIL","MAIO","JUNHO",
+   "JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
+  const comp=new RegExp("\\bPA\\s*:?\\s*0?"+month+"\\s*[/ -]\\s*"+year+"\\b");
+  const named=new RegExp("\\b"+months[month]+"\\s*[/ -]\\s*"+year+"\\b");
+  if(!comp.test(norm)&&!named.test(norm))
+   return {status:"NO_TOTAL",totals:{},
+    reason:"Competência do DARF diferente da competência consultada."};
+ }
+ const codes={1138:[],1646:[]};
+ for(const line of raw){
+  const m=line.trim().match(/^(1138|1646)\b\s+(.+)$/);
+  if(!m)continue;
+  const vals=amounts(m[2]);
+  if(vals.length){
+   // O primeiro número monetário dessa linha é o PRINCIPAL; multas, juros e
+   // totais posteriores não devem ser incorporados novamente.
+   codes[m[1]].push(vals[0]);
+  }
+ }
+ const unique=(code)=>{
+  const values=codes[code];
+  if(!values.length)return null;
+  if(values.length>1)return "AMBIGUOUS";
+  return values[0];
+ };
+ const employer=unique(1138),rat=unique(1646);
+ if(employer==="AMBIGUOUS"||rat==="AMBIGUOUS")
+  return {status:"NO_TOTAL",totals:{},reason:"Mais de uma linha do mesmo código; exige identificação das subrubricas."};
+ const total=(employer!==null&&rat!==null)?employer+rat:null;
+ const totals={cppEmpresaCents:employer,cppRatCents:rat,cppTotalCents:total};
+ return {status:total!==null?"OK":(employer!==null||rat!==null?"PARTIAL":"NO_TOTAL"),
+  totals,reason:total!==null?
+   "CPP apurada do DARF: principal 1138 (empresa) + 1646 (RAT ajustado). INSS do trabalhador e terceiros excluídos; emissão não comprova pagamento.":
+   "DARF sem ambos os códigos 1138 e 1646 identificados; não presumir alíquota ou RAT zero."};
+}
