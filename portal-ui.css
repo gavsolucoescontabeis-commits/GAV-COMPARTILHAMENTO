@@ -511,3 +511,48 @@
 .gav-drive-refresh-feedback.is-stale small{font-size:11px;line-height:1.5;display:block}
 .gav-drive-refresh-feedback.is-stale .btn{margin-top:4px;max-width:100%;white-space:normal}
 .gav-drive-refresh-feedback.is-ok{border:1px solid #a8d2ba;background:#f0f9f3;color:#17633c;font-weight:700}
+
+
+/* v0.13.39 — Marcação permanente da folha no Sistema GAV. */
+.gav-processing-fullscreen .gav-process-row.gav-process-payroll-row{
+ grid-template-columns:minmax(180px,1.6fr) minmax(102px,.72fr)
+  minmax(195px,1.55fr) minmax(106px,.84fr) minmax(106px,.84fr)
+  minmax(138px,1.1fr) minmax(132px,1fr) minmax(66px,.5fr);
+ min-width:1160px;gap:8px;padding:10px 12px;
+}
+.gav-processing-fullscreen .gav-process-indicator{
+ min-height:58px;padding:8px 9px;gap:4px;
+}
+.gav-processing-fullscreen .gav-process-filter{
+ min-height:33px;padding:6px 9px;font-size:11.5px;
+}
+.gav-processing-fullscreen .gav-process-row.gav-process-payroll-row .btn.btn-small{
+ padding:6px 9px;font-size:11px;
+}
+.gav-processing-fullscreen .gav-process-gav-cell{
+ display:flex;align-items:center;min-width:0;
+}
+.gav-processing-fullscreen .gav-process-gav-mark{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+ gap:5px;min-height:58px;width:100%;box-sizing:border-box;
+ border:1px solid #dfe5e9;border-radius:9px;padding:7px 5px;
+ background:#f7f9fa;color:#53626d;font-size:11px;font-weight:800;
+ text-align:center;cursor:pointer;line-height:1.25;
+}
+.gav-processing-fullscreen .gav-process-gav-mark.is-checked{
+ border-color:#80b69a;background:#e7f5ed;color:#176841;
+}
+.gav-processing-fullscreen .gav-process-gav-mark input[type="checkbox"]{
+ margin:0;width:17px;height:17px;accent-color:#187345;cursor:pointer;
+}
+.gav-processing-fullscreen .gav-process-gav-mark:focus-within{
+ outline:2px solid #244b66;outline-offset:2px;
+}
+.gav-processing-fullscreen .gav-process-gav-mark:has(input:disabled){
+ opacity:.65;cursor:progress;
+}
+@media(max-width:1150px){
+ .gav-processing-fullscreen .gav-process-row.gav-process-payroll-row{
+  width:1160px;min-width:1160px;
+ }
+}
