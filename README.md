@@ -314,3 +314,14 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Login dos escritórios: opção separada Acesso dos escritórios — TTM / DS Contábil. Login de clientes por CNPJ e Google administrador mantidos.
 - Funções novas/alteradas: gav-office-access, gav-portal-api, gav-drive-pdf e gav-fs12; UI portal-office-access.js; testes scripts/test_office_access.mjs.
 - A homologação operacional exige testar logins reais de TTM, DS e um cliente autorizado. Não há credenciais criadas sem autorização individual.
+
+
+## v0.13.41 — FS12: recibos como fonte alternativa e atualização do Drive (01/12/2026)
+- A FS12 continua priorizando o Relatório da Folha, mas agora tenta **Recibos de Pagamento de Salário** do mesmo mês quando o resumo estiver ausente ou ilegível.
+- Total de vencimentos, base FGTS, salário de contribuição do INSS e FGTS calculado são extraídos separadamente; **a base do INSS do trabalhador nunca é identificada como CPP patronal**.
+- Arquivos de recibo com o mês errado no nome (por exemplo, recibo 122025 arquivado em 112025), recibos do 13º, férias, rescisão e adiantamentos não entram no total mensal de salário.
+- Os recibos são deduplicados por identificação e competência, incluindo duas vias repetidas do mesmo PDF. Divergências entre vias ou identificação ausente geram pendência, não soma presumida.
+- A origem do levantamento (`REPORT`, `RECEIPTS`, `NONE`) e os IDs/datas dos PDFs são guardados em gav_fs12_extractions.report_source_kind/report_sources, para detectar mudanças e disparar nova leitura. O servidor valida origem, empresa e competência.
+- Botão **Atualizar documentos**, quando utilizado pelo administrador GAV, reindexa a pasta da empresa no Google Drive antes de atualizar a tabela da FS12. Para outros perfis somente recarrega dados já indexados.
+- A nova coluna **INSS (base dos recibos)** é informativa, não substitui a base patronal. Valores extraídos de recibos recebem a indicação **Recibos (conferir)**. CPP e FS12 homologada continuam aguardando critério fiscal confirmado.
+- O script scripts/test_fs12_extraction.mjs cobre recibos repetidos, funcionários diferentes, competência errada e valores divergentes, além dos testes anteriores.
