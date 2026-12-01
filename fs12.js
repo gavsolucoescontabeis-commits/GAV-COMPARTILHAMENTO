@@ -364,12 +364,13 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  function exportCsv(){
   if(!detail)return;
   const header=["Competência","Vencimentos (R$)","Base FGTS (R$)","Base INSS empresa (R$)",
-   "Base INSS recibos (R$)","FGTS calculado (R$)","FGTS da guia (R$)","Fonte","Situação","CPP","FS12 homologada"];
+   "Base INSS recibos (R$)","FGTS calculado (R$)","FGTS mensal na guia (R$)","FGTS 13º na guia (R$)","FGTS total na guia (R$)","Fonte","Situação","CPP","FS12 homologada"];
   const rows=[header];
   for(const m of monthly()){
    const v=candidates(m);
    rows.push([String(m.month).padStart(2,"0")+"/"+m.year,csvNumber(v.v),csvNumber(v.bfg),
-    csvNumber(v.binss),csvNumber(v.binssFunc),csvNumber(v.fgtsCalc),csvNumber(v.fgtsGuide),
+    csvNumber(v.binss),csvNumber(v.binssFunc),csvNumber(v.fgtsCalc),
+    csvNumber(v.fgtsMensal),csvNumber(v.fgts13),csvNumber(v.fgtsGuide),
     m.extraction?.report_source_kind||"",status(m),"PENDENTE DE CRITÉRIO","NÃO HOMOLOGADA"]);
   }
   rows.push(["TOTAIS PRELIMINARES",...["v","bfg","binss","binssFunc","fgtsCalc","fgtsMensal","fgts13","fgtsGuide"].map(k=>{
