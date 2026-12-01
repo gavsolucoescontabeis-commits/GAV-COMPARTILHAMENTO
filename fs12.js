@@ -153,7 +153,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     ''+
     '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th><th>Base FGTS</th>'+
     '<th>Base INSS empresa</th><th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
-    '<th>CPP empresa</th><th>RAT</th><th>CPP 13º</th><th>CPP total</th><th title="Resultado da fórmula escolhida">Total PGDAS-D</th></tr></thead><tbody>';
+    '<th>CPP empresa</th><th>RAT</th><th>CPP 13º</th><th>CPP total</th><th>Total PGDAS-D</th></tr></thead><tbody>';
    for(const m of months){
     const v=candidates(m),calculated=formulaForMonth(m);
     const pgdasTitle=calculated.status==="missing"?
