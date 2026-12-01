@@ -14,6 +14,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  let formulaText=DEFAULT_FORMULA,formulaDraft=DEFAULT_FORMULA,
   formulaOpen=false,formulaError="",formulaSaving=false;
  const offices=()=>context().offices||[];
+ const preview=()=>context().preview===true;
  const company=()=>overview?.companies?.find(c=>c.id===companyId)||null;
  const monthly=()=>detail?.months||[];
  const status=m=>{
@@ -57,7 +58,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    if(!ov.companies.some(c=>c.id===companyId))companyId=ov.companies[0]?.id||"";
    await companyLoad(token);
   }catch(e){if(token===jobToken){error=e?.message||"Falha ao consultar FS12.";detail=null;}}
-  finally{if(token===jobToken){loading=false;refresh();if(detail)void extractMissing(token,false);}}
+  finally{if(token===jobToken){loading=false;refresh();if(detail&&!preview())void extractMissing(token,false);}}
  }
  async function companyLoad(token){
   detail=null;
@@ -115,11 +116,12 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    '<h1>FS12 — últimos 12 meses</h1><p>Folha, 13º, FGTS e CPP por competência.</p></div></div>'+
    '<div class="fs12-filters"><label>Apuração PGDAS-D<select id="fs12-pa"><option value="2026-11" '+(pa==="2026-11"?'selected':'')+'>Novembro/2026 (11/2025–10/2026)</option>'+
    '<option value="2026-12" '+(pa==="2026-12"?'selected':'')+'>Dezembro/2026 (12/2025–11/2026)</option></select></label>'+
-   '<label>Escritório<select id="fs12-office"><option value="">Todos os escritórios</option>'+
-   selectOptions(offices(),"id",o=>o.display_name||o.code,officeId)+'</select></label>'+
+   (context().client?"":'<label>Escritório<select id="fs12-office"><option value="">Todos os escritórios</option>'+
+   selectOptions(offices(),"id",o=>o.display_name||o.code,officeId)+'</select></label>')+
    '<label>Empresa<select id="fs12-company">'+selectOptions(overview?.companies||[],"id",c=>(c.code?c.code+" · ":"")+c.legalName,companyId)+'</select></label></div>'+
-   '<div class="fs12-actions"><button class="btn btn-line btn-small" data-fs="reload" type="button" '+(loading?'disabled':'')+'>Atualizar documentos</button>'+
-   '<button class="btn btn-dark btn-small" data-fs="rescan" type="button" '+(loading||!!pop||!detail?'disabled':'')+'>Reprocessar valores dos 12 meses</button>'+
+   (preview()?'<p class="fs12-note">Prévia do cliente: somente consulta. Nenhuma fórmula ou extração será alterada.</p>':"")+
+   '<div class="fs12-actions"><button class="btn btn-line btn-small" data-fs="reload" type="button" '+(loading||preview()?'disabled':'')+'>Atualizar documentos</button>'+
+   '<button class="btn btn-dark btn-small" data-fs="rescan" type="button" '+(loading||!!pop||!detail||preview()?'disabled':'')+'>Reprocessar valores dos 12 meses</button>'+
    '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar os 12 meses (CSV)</button>'+
    '<button class="btn btn-line btn-small" data-fs="formula" type="button" '+(!detail?'disabled':'')+'>Configurar Total PGDAS-D</button></div>';
   if(formulaOpen&&c&&detail){
@@ -133,7 +135,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<input id="fs12-formula-input" type="text" maxlength="240" spellcheck="false" value="'+esc(formulaDraft)+'">'+
     '<p id="fs12-formula-warning" class="fs12-formula-warning" aria-live="polite">'+esc(warnings.join(" "))+'</p>'+
     (formulaError?'<p class="fs12-formula-error" role="alert">'+esc(formulaError)+'</p>':"")+
-    '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving?'disabled':'')+'>Salvar fórmula</button>'+
+    '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving||preview()?'disabled':'')+'>Salvar fórmula</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="reset-formula">Padrão</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="cancel-formula">Fechar</button></div>'+
     '<p class="fs12-note">Fórmula de apoio: os valores apurados podem diferir dos efetivamente pagos ou recolhidos.</p></div>';
@@ -195,7 +197,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   root.querySelector("#fs12-office")?.addEventListener("change",e=>{officeId=e.target.value;companyId="";formulaOpen=false;void overviewLoad();});
   root.querySelector("#fs12-company")?.addEventListener("change",e=>{
    const token=++jobToken;companyId=e.target.value;error="";progress=null;loading=true;formulaOpen=false;refresh();
-   void companyLoad(token).then(()=>{if(jobToken===token){loading=false;refresh();void extractMissing(token,false);}})
+   void companyLoad(token).then(()=>{if(jobToken===token){loading=false;refresh();if(!preview())void extractMissing(token,false);}})
     .catch(err=>{if(jobToken===token){loading=false;error=err?.message||"Não foi possível carregar empresa.";refresh();}});
   });
   // Não redesenhar a tela ao sair do campo: isso destruiria o botão
@@ -231,7 +233,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   }));
  }
  async function saveFormula(){
-  if(formulaSaving||!companyId||!detail)return;
+  if(preview()||formulaSaving||!companyId||!detail)return;
   let compiled;
   try{compiled=compileFormula(formulaDraft);}
   catch(e){formulaError=String(e?.message||"Fórmula inválida.");refresh();return;}
@@ -251,7 +253,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  const isDriveFailure=e=>/Drive|Google|refresh|autoriza|token|401|403|409|conex[aã]o/i.test(e?.message||"");
  async function reloadDriveAndOverview(){
-  if(loading||progress)return;
+  if(preview()||loading||progress)return;
   if(companyId&&context().admin===true){
    loading=true;error="";refresh();
    try{
@@ -334,7 +336,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   }finally{await pdf.destroy();}
  }
  async function extractMissing(token,force){
-  if(!detail||token!==jobToken)return;
+  if(preview()||!detail||token!==jobToken)return;
   const targetCompany=companyId,targetPa=pa;
   const todo=detail.months.filter(m=>force||stale(m,"report")||stale(m,"fgts"));
   if(!todo.length)return;

@@ -118,13 +118,38 @@ function totalCents(rows:any[],months:any[]){
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  try{
-  const access=await authorized(req),user=access.user,body=await req.json();
+  let access=await authorized(req),user=access.user;
+  const body=await req.json();
   const action=String(body.action||""),pa=String(body.pa||"2026-11");
   const months=periods(pa),keys=new Set(months.map(m=>m.key));
   const companies=checked(await db.from("gav_companies")
    .select("id,office_id,code,cnpj,legal_name,is_active").eq("is_active",true).order("legal_name"));
+  const previewId=String(body.previewCompanyId||"");
+  if(previewId){
+   if(!access.isAdmin||!["overview","company"].includes(action))deny("Prévia somente para consulta administrativa.",403);
+   const company=companies.find((c:any)=>c.id===previewId);
+   if(!company)deny("Empresa não cadastrada ou inativa.",404);
+   const grants=checked(await db.from("gav_memberships").select("user_id")
+    .eq("company_id",previewId).eq("active",true).eq("fs12_enabled",true));
+   let client=null;
+   for(const grant of grants){
+    const result=await db.auth.admin.getUserById(grant.user_id);
+    if(result.error)deny("Falha ao conferir o login do cliente.",502);
+    const candidate=result.data.user;
+    if(candidate?.app_metadata?.gav_account_kind==="client"&&
+       candidate.app_metadata.gav_company_id===previewId&&
+       !candidate.app_metadata.gav_test_account&&
+       candidate.email?.toLowerCase()==="cliente-"+company.cnpj+"@acesso.gavsolucoescontabeis.com.br"){
+     client=candidate;break;
+    }
+   }
+   if(!client)deny("FS12 não liberada para este login de cliente.",403);
+   // Simulação após definição da senha, sem modificar a conta ou gravar dados.
+   access={user:client,isAdmin:false,officeId:null,companyIds:[previewId]};
+   user=client;
+  }
   if(action==="overview"){
-   const officeId=access.isAdmin?String(body.officeId||""):String(access.officeId);
+   const officeId=access.isAdmin?String(body.officeId||""):String(access.officeId||"");
    const scoped=companies.filter((c:any)=>access.isAdmin?(!officeId||c.office_id===officeId):
      access.officeId?c.office_id===access.officeId:access.companyIds.includes(c.id));
    if(officeId&&!checked(await db.from("gav_offices").select("id").eq("id",officeId).maybeSingle()))

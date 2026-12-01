@@ -1,5 +1,5 @@
 {
-  "version": "0.13.48",
+  "version": "0.13.49",
   "release": "2026-12-01",
-  "notes": "FS12: coluna Total PGDAS-D com fórmula editável, seleção dos componentes (vencimentos/13º, FGTS, CPP e RAT), gravação privada por usuário/empresa/período e exportação CSV. Divisórias verticais somente na linha TOTAL / 12 MESES. Valores sem informação não são tratados como zero."
+  "notes": "FS12: prévia do cliente respeita a liberação individual e consulta somente a empresa selecionada, sem gravações. Corrigida a consulta do login de cliente sem escritório. Mantida a fórmula personalizada PGDAS-D."
 }
