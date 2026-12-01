@@ -174,7 +174,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  function stale(m,type){
   const ex=m.extraction;
-  if(!ex||Number(ex.extractor_version)!==2)return true;
+  if(!ex||Number(ex.extractor_version)!==3)return true;
   if(type==="report"){
    // O relatório geral tem prioridade; caso inexista ou seja ilegível, os
    // recibos são documentos auxiliares rastreados por ID e data de alteração.
@@ -187,9 +187,11 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    if(signature(sources)!==signature(saved))return true;
    return !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.report_status);
   }
-  const doc=m.documents?.fgts?.[0];
+  const doc=m.documents?.fgts?.[0],detailDoc=m.documents?.fgtsDetail?.[0];
   return String(ex.fgts_document_id||"")!==String(doc?.id||"")||
    String(ex.fgts_modified_at||"")!==String(doc?.modifiedAt||"")||
+   String(ex.fgts_detail_document_id||"")!==String(detailDoc?.id||"")||
+   String(ex.fgts_detail_modified_at||"")!==String(detailDoc?.modifiedAt||"")||
    !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.fgts_status);
  }
  async function pdfLib(){
@@ -212,7 +214,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   const pdf=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
   try{
    if(type==="receipt"&&pdf.numPages>150)throw Error("Arquivo de recibos com mais de 150 páginas; exige leitura por partes.");
-   const nums=type==="receipt"?Array.from({length:pdf.numPages},(_,i)=>i+1):
+   const nums=type==="fgtsDetail"?Array.from({length:Math.min(pdf.numPages,30)},(_,i)=>i+1):
+    type==="receipt"?Array.from({length:pdf.numPages},(_,i)=>i+1):
     type==="report"?(pdf.numPages<=6?Array.from({length:pdf.numPages},(_,i)=>i+1):
     [...new Set([1,2,pdf.numPages-2,pdf.numPages-1,pdf.numPages].filter(n=>n>0&&n<=pdf.numPages))]):
     Array.from({length:Math.min(pdf.numPages,4)},(_,i)=>i+1);
@@ -252,7 +255,10 @@ export function createFs12({invoke,esc,context,refresh,toast}){
      reportDocumentId:current.report_document_id||null,reportStatus:current.report_status||"NO_FILE",
      reportTotals:current.report_totals||{},reportReason:current.report_reason||"",
      fgtsDocumentId:current.fgts_document_id||null,fgtsStatus:current.fgts_status||"NO_FILE",
-     fgtsTotals:current.fgts_totals||{},fgtsReason:current.fgts_reason||""};
+     fgtsTotals:current.fgts_totals||{},fgtsReason:current.fgts_reason||"",
+     fgtsDetailDocumentId:current.fgts_detail_document_id||null,
+     fgtsDetailStatus:current.fgts_detail_status||"NO_FILE",
+     fgtsDetailTotals:current.fgts_detail_totals||{}};
     // Folha: primeiro o relatório geral; se ausente/ilegível, usar recibos.
     if(force||stale(m,"report")){
      const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
@@ -303,7 +309,11 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     // FGTS é independente das remunerações e dos recibos.
     if(force||stale(m,"fgts")){
      const doc=m.documents?.fgts?.[0]||null;
+     const detailDoc=m.documents?.fgtsDetail?.[0]||null;
      row.fgtsDocumentId=doc?.id||null;row.fgtsTotals={};
+     row.fgtsDetailDocumentId=detailDoc?.id||null;
+     row.fgtsDetailStatus=detailDoc?"UNVERIFIED":"NO_FILE";
+     row.fgtsDetailTotals={};
      if(!doc){
       row.fgtsStatus="NO_FILE";row.fgtsReason="Guia do FGTS não localizada.";
      }else{
@@ -311,6 +321,18 @@ export function createFs12({invoke,esc,context,refresh,toast}){
        const found=parseFgts(await readPages(doc.id,"fgts",targetCompany));
        row.fgtsStatus=found.status;row.fgtsTotals=found.totals;
        row.fgtsReason=found.reason;
+       if(found.status==="OK"&&detailDoc){
+        try{
+         const detail=parseFgtsDetalhe(
+          await readPages(detailDoc.id,"fgtsDetail",targetCompany),
+          found.totals.fgtsGuiaCents);
+         row.fgtsDetailStatus=detail.status;
+         row.fgtsDetailTotals=detail.totals;
+        }catch(detailError){
+         if(isDriveFailure(detailError))throw detailError;
+         row.fgtsDetailStatus="ERROR";
+        }
+       }
       }catch(e){
        if(isDriveFailure(e))throw e;
        row.fgtsStatus="ERROR";row.fgtsReason=String(e?.message||"Falha ao ler a guia do FGTS.").slice(0,400);
