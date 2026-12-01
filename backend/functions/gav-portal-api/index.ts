@@ -55,7 +55,7 @@ Deno.serve(async req=>{
   if(isOwner)check(await supa.from("gav_admin_users").upsert({user_id:user.id,active:true},{onConflict:"user_id"}));
   const adminRows=check(await supa.from("gav_admin_users").select("user_id").eq("user_id",user.id).eq("active",true));
   const isAdmin=!!isOwner&&adminRows.length>0;
-  const members=check(await supa.from("gav_memberships").select("company_id,password_change_required").eq("user_id",user.id).eq("active",true));
+  const members=check(await supa.from("gav_memberships").select("company_id,password_change_required,fs12_enabled").eq("user_id",user.id).eq("active",true));
   const companyIds=members.map((m:any)=>m.company_id);
   // Perfis dos escritórios são independentes das contas individuais dos CNPJs.
   // Toda empresa autorizada precisa pertencer AO ESCRITÓRIO do usuário, no banco.
@@ -158,7 +158,7 @@ Deno.serve(async req=>{
    ]));
    return reply({ok:true,linked:false,reciprocal});
   }
-  if(["clientAccessStatus","issueClientAccess","disableClientAccess"].includes(action)){
+  if(["clientAccessStatus","issueClientAccess","disableClientAccess","setClientFs12"].includes(action)){
    adminOnly();
    const company=check(await supa.from("gav_companies").select("id,cnpj,legal_name,is_active").eq("id",companyId).maybeSingle());
    if(!company?.is_active)error("Empresa não cadastrada ou inativa.",404);
@@ -167,15 +167,28 @@ Deno.serve(async req=>{
    if(existing?.app_metadata?.gav_test_account)error("Existe login de teste. Desative-o antes de criar o acesso definitivo.",409);
    if(existing&&(existing.app_metadata?.gav_account_kind!=="client"||existing.app_metadata?.gav_company_id!==companyId))
      error("Existe uma conta não reconhecida para este CNPJ. Conferência necessária.",409);
-   const membership=existing?check(await supa.from("gav_memberships").select("company_id,active,password_change_required").eq("user_id",existing.id)):[];
+   const membership=existing?check(await supa.from("gav_memberships").select("company_id,active,password_change_required,fs12_enabled").eq("user_id",existing.id)):[];
    const active=membership.some((m:any)=>m.company_id===companyId&&m.active);
    if(action==="clientAccessStatus"){
      const otherIds=membership.filter((m:any)=>m.company_id!==companyId&&m.active).map((m:any)=>m.company_id);
      const linkedCompanies=otherIds.length?check(await supa.from("gav_companies")
        .select("id,cnpj,code,legal_name,office_id,is_active").in("id",otherIds)):[];
-     return reply({exists:!!existing,active,
+     return reply({exists:!!existing,active,fs12Enabled:membership.some((m:any)=>m.company_id===companyId&&m.active&&m.fs12_enabled),
        needsPasswordChange:existing?.app_metadata?.gav_password_change_required===true||membership.some((m:any)=>m.password_change_required),
        cnpj:company.cnpj,linkedCompanies});
+   }
+   if(action==="setClientFs12"){
+    const enabled=b.enabled;
+    if(typeof enabled!=="boolean")error("Permissão FS12 inválida.",400);
+    if(!existing||!active||existing.app_metadata?.gav_account_kind!=="client")
+     error("Ative primeiro o login definitivo deste cliente.",409);
+    check(await supa.from("gav_memberships").update({fs12_enabled:enabled})
+     .eq("user_id",existing.id).eq("company_id",companyId).eq("active",true));
+    check(await supa.from("gav_audit_events").insert({
+     actor_user_id:user.id,company_id:companyId,
+     action:enabled?"CLIENT_FS12_GRANTED":"CLIENT_FS12_REVOKED"
+    }));
+    return reply({ok:true,fs12Enabled:enabled});
    }
    if(action==="disableClientAccess"){
     if(existing)check(await supa.from("gav_memberships").update({active:false}).eq("user_id",existing.id));
@@ -220,6 +233,8 @@ Deno.serve(async req=>{
    return reply({role:isAdmin?"admin":isOffice?"office":"client",
      officeScope:isOffice?officeMember.office_id:null,
      officeCanFs12:isOffice?officeMember.can_fs12===true:false,
+     clientFs12CompanyIds:!isAdmin&&!isOffice&&user.app_metadata?.gav_account_kind==="client"?
+      members.filter((m:any)=>m.fs12_enabled===true).map((m:any)=>m.company_id):[],
      primaryCompanyId:!isAdmin?String(user.app_metadata?.gav_company_id||""):"",
      passwordChangeRequired:changeRequired,clientManaged:!isAdmin&&!isOffice&&user.app_metadata?.gav_account_kind==="client",
      offices,companies,linked,candidate,sync,driveSecretsConfigured:!!(Deno.env.get("GOOGLE_OAUTH_CLIENT_ID")&&Deno.env.get("GOOGLE_OAUTH_CLIENT_SECRET"))});
