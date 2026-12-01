@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts} from "./fs12-extract.js?v=0.13.37";
+import {parseFolha,parseFgts,parseRecibos} from "./fs12-extract.js?v=0.13.41";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
@@ -21,7 +21,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   if(ext.report_status==="OK"&&ext.fgts_status==="OK"){
    const calc=ext.report_totals?.fgtsCalculadoCents,guide=ext.fgts_totals?.fgtsGuiaCents;
    if(calc!==null&&calc!==undefined&&guide!==null&&guide!==undefined&&Math.abs(calc-guide)>1)return "Divergência FGTS";
-   return "Valores extraídos";
+   return ext.report_source_kind==="RECEIPTS"?"Recibos (conferir)":"Valores extraídos";
   }
   if(ext.report_status==="NO_FILE"&&ext.fgts_status==="NO_FILE")return "Sem arquivos";
   return "Parcial";
@@ -58,7 +58,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  const candidates=(m)=>{
   const ex=m.extraction||{};
   return {v:ex.report_totals?.vencimentosCents??null,bfg:ex.report_totals?.baseFgtsCents??null,
-   binss:ex.report_totals?.baseInssEmpCents??null,fgtsCalc:ex.report_totals?.fgtsCalculadoCents??null,
+   binss:ex.report_totals?.baseInssEmpCents??null,binssFunc:ex.report_totals?.baseInssFuncCents??null,
+   fgtsCalc:ex.report_totals?.fgtsCalculadoCents??null,
    fgtsGuide:ex.fgts_totals?.fgtsGuiaCents??null};
  };
  function aggregate(key){
@@ -94,22 +95,23 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<div class="fs12-card"><span>Guias FGTS com total extraído</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     '<p class="fs12-note">Os valores abaixo são lidos em lote e mantidos para consultas futuras. Não é necessário abrir PDF por PDF.</p>'+
     '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos da folha</th><th>Base FGTS</th>'+
-    '<th>Base INSS empresa</th><th>FGTS calculado</th><th>FGTS da guia</th><th>CPP</th><th>FS12 final</th><th>Conferência</th></tr></thead><tbody>';
+    '<th>Base INSS empresa</th><th>INSS (base dos recibos)</th><th>FGTS calculado</th><th>FGTS da guia</th><th>CPP</th><th>FS12 final</th><th>Conferência</th></tr></thead><tbody>';
    for(const m of months){
     const v=candidates(m),st=status(m),bad=st==="Divergência FGTS";
     html+='<tr><td><strong>'+comp(m)+'</strong></td>'+
-     '<td>'+money(v.v)+'</td><td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td>'+
+     '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
+     '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td><td>'+money(v.binssFunc)+'</td>'+
      '<td>'+money(v.fgtsCalc)+'</td><td class="'+(bad?'fs12-diff':'')+'">'+money(v.fgtsGuide)+'</td>'+
      '<td title="Critério legal a definir">A definir</td><td title="Aguardando a confirmação das rubricas e dos encargos">—</td>'+
-     '<td class="fs12-state '+(st==="Valores extraídos"?'ok':'pending')+'">'+esc(st)+'</td></tr>';
+     '<td title="'+esc(m.extraction?.report_reason||"")+'" class="fs12-state '+(["Valores extraídos","Recibos (conferir)"].includes(st)?'ok':'pending')+'">'+esc(st)+'</td></tr>';
    }
    html+='<tr class="fs12-total"><td>TOTAL DOS 12 MESES</td>';
-   for(const key of ["v","bfg","binss","fgtsCalc","fgtsGuide"]){
+   for(const key of ["v","bfg","binss","binssFunc","fgtsCalc","fgtsGuide"]){
     const a=aggregate(key);html+='<td title="'+a.count+'/12 competências com valor extraído">'+
      (a.count?money(a.sum):"—")+(a.count<12?' <small>('+a.count+'/12)</small>':'')+'</td>';
    }
    html+='<td>A definir</td><td>—</td><td>Levantamento preliminar</td></tr></tbody></table></div>'+
-    '<p class="fs12-note"><strong>Importante:</strong> total de vencimentos pode incluir rubricas não elegíveis; base do INSS e base do FGTS são referências, não substituem automaticamente remunerações pagas. A guia FGTS exibe valor emitido, não pagamento confirmado. O 13º deve ser considerado separadamente conforme competência e data de pagamento, sem duplicações.</p>';
+    '<p class="fs12-note"><strong>Fontes:</strong> resumo da folha quando disponível; sem resumo, recibos salariais com identificação única, sem duplicar as vias. A base INSS dos recibos é do trabalhador, NÃO a base patronal. Vencimentos, bases e guia não comprovam pagamento nem substituem a validação de férias, pró-labore e 13º; a guia FGTS exibe valor emitido, não pagamento.</p>';
    const aux=months.filter(m=>m.documents?.additional13?.length).map(m=>comp(m)+' ('+m.documents.additional13.length+' arquivo(s) do 13º)');
    if(aux.length)html+='<p class="fs12-aux"><strong>Documentos auxiliares do 13º localizados:</strong> '+esc(aux.join("; "))+' — leitura tributária pendente.</p>';
    html+='</section>';
@@ -131,20 +133,47 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   });
   root.querySelectorAll("[data-fs]").forEach(btn=>btn.addEventListener("click",()=>{
    const action=btn.dataset.fs;
-   if(action==="reload")return void overviewLoad();
+   if(action==="reload")return void reloadDriveAndOverview();
    if(action==="rescan")return void extractMissing(jobToken,true);
    if(action==="csv")return exportCsv();
   }));
  }
  const isDriveFailure=e=>/Drive|Google|refresh|autoriza|token|401|403|409|conex[aã]o/i.test(e?.message||"");
+ async function reloadDriveAndOverview(){
+  if(loading||progress)return;
+  if(companyId&&context().admin===true){
+   loading=true;error="";refresh();
+   try{
+    await invoke("gav-drive-index","index",{companyId});
+    toast("Pasta do Drive sincronizada. Atualizando os valores do período.");
+   }catch(e){
+    loading=false;
+    error="Não foi possível sincronizar a pasta no Drive: "+(e?.message||"falha desconhecida")+
+     ". Confira a autorização Google Drive ou a sincronização em andamento.";
+    refresh();return;
+   }
+  }
+  await overviewLoad();
+ }
  function stale(m,type){
-  const doc=m.documents?.[type]?.[0],ex=m.extraction;
-  const id=ex?.[type+"_document_id"]||null,modified=ex?.[type+"_modified_at"]||null;
-  if(!ex)return true;
-  // A lista pode mudar após nova sincronização do Drive. PDFs alterados são reprocessados.
-  return String(id||"")!==String(doc?.id||"") ||
-    String(modified||"")!==String(doc?.modifiedAt||"") ||
-    !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex?.[type+"_status"]);
+  const ex=m.extraction;
+  if(!ex||Number(ex.extractor_version)!==2)return true;
+  if(type==="report"){
+   // O relatório geral tem prioridade; caso inexista ou seja ilegível, os
+   // recibos são documentos auxiliares rastreados por ID e data de alteração.
+   const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
+   const sources=ex.report_source_kind==="REPORT"&&ex.report_status==="OK"?
+    reports.slice(0,1):[...reports.slice(0,1),...receipts];
+   const signature=files=>files.map(d=>String(d.id)+":"+
+    String(d.modifiedAt||"")).sort().join("|");
+   const saved=Array.isArray(ex.report_sources)?ex.report_sources:[];
+   if(signature(sources)!==signature(saved))return true;
+   return !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.report_status);
+  }
+  const doc=m.documents?.fgts?.[0];
+  return String(ex.fgts_document_id||"")!==String(doc?.id||"")||
+   String(ex.fgts_modified_at||"")!==String(doc?.modifiedAt||"")||
+   !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.fgts_status);
  }
  async function pdfLib(){
   if(window.pdfjsLib)return window.pdfjsLib;
@@ -165,7 +194,9 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   const lib=await pdfLib();
   const pdf=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
   try{
-   const nums=type==="report"?(pdf.numPages<=6?Array.from({length:pdf.numPages},(_,i)=>i+1):
+   if(type==="receipt"&&pdf.numPages>150)throw Error("Arquivo de recibos com mais de 150 páginas; exige leitura por partes.");
+   const nums=type==="receipt"?Array.from({length:pdf.numPages},(_,i)=>i+1):
+    type==="report"?(pdf.numPages<=6?Array.from({length:pdf.numPages},(_,i)=>i+1):
     [...new Set([1,2,pdf.numPages-2,pdf.numPages-1,pdf.numPages].filter(n=>n>0&&n<=pdf.numPages))]):
     Array.from({length:Math.min(pdf.numPages,4)},(_,i)=>i+1);
    const pages=[];
@@ -205,25 +236,68 @@ export function createFs12({invoke,esc,context,refresh,toast}){
      reportTotals:current.report_totals||{},reportReason:current.report_reason||"",
      fgtsDocumentId:current.fgts_document_id||null,fgtsStatus:current.fgts_status||"NO_FILE",
      fgtsTotals:current.fgts_totals||{},fgtsReason:current.fgts_reason||""};
-    for(const type of ["report","fgts"]){
-     if(!force&&!stale(m,type))continue;
-     const doc=m.documents?.[type]?.[0];
-     const prefix=type==="report"?"report":"fgts";
-     row[prefix+"DocumentId"]=doc?.id||null;
-     row[prefix+"Totals"]={};
-     if(!doc){
-      row[prefix+"Status"]="NO_FILE";row[prefix+"Reason"]="PDF não localizado no inventário.";
-      continue;
+    // Folha: primeiro o relatório geral; se ausente/ilegível, usar recibos.
+    if(force||stale(m,"report")){
+     const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
+     const report=reports[0]||null;
+     const sources=report?[report,...receipts]:receipts;
+     row.reportSourceIds=sources.map(d=>d.id);
+     row.reportSourceKind=report?"REPORT":receipts.length?"RECEIPTS":"NONE";
+     row.reportDocumentId=report?.id||receipts[0]?.id||null;
+     row.reportTotals={};
+     if(!sources.length){
+      row.reportStatus="NO_FILE";row.reportReason="Não há relatório geral ou recibo salarial indexado.";
+     }else{
+      let reportRead=null;
+      try{
+       if(report){
+        reportRead=parseFolha(await readPages(report.id,"report",targetCompany));
+       }
+       if(reportRead?.status==="OK"){
+        row.reportStatus="OK";row.reportTotals=reportRead.totals;
+        row.reportReason=reportRead.reason;row.reportSourceKind="REPORT";
+        row.reportSourceIds=[report.id];
+       }else if(receipts.length){
+        const files=[];
+        for(const doc of receipts){
+         files.push({id:doc.id,name:doc.name,pages:await readPages(doc.id,"receipt",targetCompany)});
+        }
+        const found=parseRecibos(files,{year:m.year,month:m.month});
+        row.reportStatus=found.status;row.reportTotals=found.totals;
+        row.reportReason=found.reason+(report?" Resumo da folha não legível; usado fallback.":"");
+        if(found.status==="OK"){
+         row.reportSourceKind="RECEIPTS";
+         row.reportDocumentId=found.sources[0];
+        }
+       }else{
+        row.reportStatus=reportRead?.status||"NO_TOTAL";
+        row.reportReason=reportRead?.reason||"Relatório da folha ilegível e sem recibos salariais.";
+       }
+      }catch(e){
+       if(isDriveFailure(e))throw e;
+       row.reportStatus="ERROR";row.reportTotals={};
+       row.reportReason=String(e?.message||"Falha ao ler os documentos salariais.").slice(0,400);
+      }
      }
-     try{
-      const pages=await readPages(doc.id,type,targetCompany);
-      const extraction=type==="report"?parseFolha(pages):parseFgts(pages);
-      row[prefix+"Status"]=extraction.status;
-      row[prefix+"Totals"]=extraction.totals;
-      row[prefix+"Reason"]=extraction.reason;
-     }catch(e){
-      if(isDriveFailure(e))throw e;
-      row[prefix+"Status"]="ERROR";row[prefix+"Reason"]=String(e?.message||"Falha ao ler PDF.").slice(0,400);
+    }else{
+     row.reportSourceKind=current.report_source_kind||"NONE";
+     row.reportSourceIds=(current.report_sources||[]).map(x=>x.id).filter(Boolean);
+    }
+    // FGTS é independente das remunerações e dos recibos.
+    if(force||stale(m,"fgts")){
+     const doc=m.documents?.fgts?.[0]||null;
+     row.fgtsDocumentId=doc?.id||null;row.fgtsTotals={};
+     if(!doc){
+      row.fgtsStatus="NO_FILE";row.fgtsReason="Guia do FGTS não localizada.";
+     }else{
+      try{
+       const found=parseFgts(await readPages(doc.id,"fgts",targetCompany));
+       row.fgtsStatus=found.status;row.fgtsTotals=found.totals;
+       row.fgtsReason=found.reason;
+      }catch(e){
+       if(isDriveFailure(e))throw e;
+       row.fgtsStatus="ERROR";row.fgtsReason=String(e?.message||"Falha ao ler a guia do FGTS.").slice(0,400);
+      }
      }
     }
     if(token!==jobToken||pa!==targetPa||companyId!==targetCompany)return;
@@ -233,7 +307,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     if(pending.length>=2||progress.done===progress.total){
      await invoke("gav-fs12","saveExtractionBatch",{pa:targetPa,companyId:targetCompany,rows:pending.splice(0)});
      if(token!==jobToken)return;
-     for(const saved of pending)void saved;
+     // Linhas já persistidas serão recarregadas do servidor.
      // Atualizar os resultados no mesmo fluxo sem obrigar nova abertura de PDFs.
      const fresh=await invoke("gav-fs12","company",{pa:targetPa,companyId:targetCompany});
      if(token===jobToken)detail=fresh;
@@ -250,17 +324,18 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  function exportCsv(){
   if(!detail)return;
-  const header=["Competência","Vencimentos da folha (R$)","Base FGTS (R$)","Base INSS empresa (R$)",
-   "FGTS calculado (R$)","FGTS da guia (R$)","Situação","CPP","FS12 homologada"];
+  const header=["Competência","Vencimentos (R$)","Base FGTS (R$)","Base INSS empresa (R$)",
+   "Base INSS recibos (R$)","FGTS calculado (R$)","FGTS da guia (R$)","Fonte","Situação","CPP","FS12 homologada"];
   const rows=[header];
   for(const m of monthly()){
    const v=candidates(m);
    rows.push([String(m.month).padStart(2,"0")+"/"+m.year,csvNumber(v.v),csvNumber(v.bfg),
-    csvNumber(v.binss),csvNumber(v.fgtsCalc),csvNumber(v.fgtsGuide),status(m),"PENDENTE DE CRITÉRIO","NÃO HOMOLOGADA"]);
+    csvNumber(v.binss),csvNumber(v.binssFunc),csvNumber(v.fgtsCalc),csvNumber(v.fgtsGuide),
+    m.extraction?.report_source_kind||"",status(m),"PENDENTE DE CRITÉRIO","NÃO HOMOLOGADA"]);
   }
-  rows.push(["TOTAIS PRELIMINARES",...["v","bfg","binss","fgtsCalc","fgtsGuide"].map(k=>{
+  rows.push(["TOTAIS PRELIMINARES",...["v","bfg","binss","binssFunc","fgtsCalc","fgtsGuide"].map(k=>{
    const x=aggregate(k);return x.count===12?csvNumber(x.sum):"INCOMPLETO "+x.count+"/12";
-  }),"","PENDENTE","NÃO HOMOLOGADA"]);
+  }),"","PENDENTE","PENDENTE","NÃO HOMOLOGADA"]);
   const csv="\uFEFF"+rows.map(row=>row.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download="GAV_FS12_Extracao_"+pa+"_"+(company()?.cnpj||"empresa")+".csv";
