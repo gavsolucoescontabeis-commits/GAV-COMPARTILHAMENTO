@@ -19,9 +19,12 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   if(ext.report_status==="ERROR"||ext.fgts_status==="ERROR")return "Falha na leitura";
   if(ext.report_status==="NO_TOTAL"||ext.fgts_status==="NO_TOTAL")return "Revisar leiaute";
   if(ext.report_status==="OK"&&ext.fgts_status==="OK"){
+   // Recibos não necessariamente incluem férias, 13º e pró-labore; diferença
+   // com FGTS da guia pode ser legítima e deve ficar em conferência documental.
+   if(ext.report_source_kind==="RECEIPTS")return "Recibos (conferir)";
    const calc=ext.report_totals?.fgtsCalculadoCents,guide=ext.fgts_totals?.fgtsGuiaCents;
    if(calc!==null&&calc!==undefined&&guide!==null&&guide!==undefined&&Math.abs(calc-guide)>1)return "Divergência FGTS";
-   return ext.report_source_kind==="RECEIPTS"?"Recibos (conferir)":"Valores extraídos";
+   return "Valores extraídos";
   }
   if(ext.report_status==="NO_FILE"&&ext.fgts_status==="NO_FILE")return "Sem arquivos";
   return "Parcial";
