@@ -1,5 +1,5 @@
 /* Leitura factual de totais, sem interpretação tributária.
-   Não conclui FS12, não atesta pagamento e nunca soma recibos por funcionário. */
+   Não conclui FS12 nem atesta pagamento; recibos podem complementar a leitura documental sem duplicar vias. */
 export function centsBR(raw){
  const txt=String(raw||"").trim();
  if(!/^\d{1,3}(?:\.\d{3})*,\d{2}$|^\d+,\d{2}$/.test(txt))return null;
@@ -65,4 +65,81 @@ export function parseDctf(pages){
  }
  return {status:codes.length?"OK":"NO_TOTAL",codes,
   reason:"Valores de débito por código; não são CPP da FS12 automaticamente."};
+}
+
+
+/**
+ * Fallback documental quando não existe resumo da folha.
+ * Lê somente recibos de SALÁRIO, sem confundir com 13º, férias e adiantamentos.
+ * Recibos multipágina podem conter duas vias idênticas.
+ * Conflitos da mesma identificação bloqueiam a soma.
+ */
+export function parseRecibos(files,expected={}) {
+ const moneyPattern=/^\d{1,3}(?:\.\d{3})*,\d{2}|^\d+,\d{2}/;
+ const after=(text,re)=>{
+  const hit=re.exec(text);
+  if(!hit)return null;
+  const remaining=text.slice(hit.index+hit[0].length).trim();
+  return centsBR(remaining.match(moneyPattern)?.[0]||"");
+ };
+ const pick=(text,re)=>{
+  const match=re.exec(text);
+  return match?match[1]:null;
+ };
+ const months={JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
+ const all=new Map();
+ let rejected=0,conflict=0,missingId=0,nonSalary=0;
+ const sourceMap=new Map();
+ for(const file of files||[]){
+  const fileId=String(file.id||"");
+  const name=normalize(file.name||"");
+  if(!fileId||/\b(13\s*O|13O|FERIAS|RESCISAO|ADIANTAMENTO)\b/.test(name)){nonSalary++;continue;}
+  for(const page of file.pages||[]){
+   const whole=normalize((page.lines||[]).join(" "));
+   const segments=whole.split(/(?=RECIBO DE PAGAMENTO DE SALARIO\b)/).filter(x=>x.startsWith("RECIBO DE PAGAMENTO DE SALARIO"));
+   for(const segment of segments){
+    const period=segment.match(/\bMES DE REFERENCIA\s+([A-Z]{3})\/(\d{4})\b/);
+    if(!period||!months[period[1]]||
+       (expected.month&&months[period[1]]!==Number(expected.month))||
+       (expected.year&&Number(period[2])!==Number(expected.year))){rejected++;continue;}
+    const receiptId=pick(segment,/\bNUM\.?\s*RECIBO\s+([0-9][0-9.\-]{5,})\b/);
+    const employeeId=pick(segment,/\bCODIGO\s+([0-9]{3,6}(?:-\d+)?)\b/);
+    if(!receiptId&&!employeeId){missingId++;continue;}
+    const vencimentos=after(segment,/\bTOTAIS\s*:/);
+    if(vencimentos===null){rejected++;continue;}
+    const key=period[2]+"-"+period[1]+":"+(receiptId||employeeId);
+    const record={
+     vencimentosCents:vencimentos,
+     baseFgtsCents:after(segment,/\bBASE DE CALCULO FGTS\b/),
+     baseInssFuncCents:after(segment,/\bSALARIO CONTRIB\.?\s*INSS\b/),
+     fgtsCalculadoCents:after(segment,/\bVALOR FGTS DO MES\b/),
+     liquidoCents:after(segment,/\bVALOR LIQUIDO\s*:/),
+     id:fileId
+    };
+    const before=all.get(key);
+    if(before){
+     const fields=["vencimentosCents","baseFgtsCents","baseInssFuncCents","fgtsCalculadoCents","liquidoCents"];
+     if(fields.some(k=>before[k]!==record[k]))conflict++;
+     continue;
+    }
+    all.set(key,record);
+    sourceMap.set(fileId,file.name||"Recibo de salário");
+   }
+  }
+ }
+ if(conflict||missingId||rejected){
+  return {status:"NO_TOTAL",totals:{},sources:[],reason:
+   "Recibos exigem revisão ("+conflict+" divergente(s), "+missingId+" sem identificação, "+rejected+" fora da competência/incompleto(s))."};
+ }
+ if(!all.size)return {status:"NO_TOTAL",totals:{},sources:[],
+  reason:nonSalary?"Recibos de salário válidos não localizados.":"Nenhum recibo salarial com total e funcionário identificados."};
+ const entries=[...all.values()];
+ const sum=k=>entries.every(r=>r[k]!==null)?
+  entries.reduce((a,r)=>a+r[k],0):null;
+ return {status:"OK",
+  totals:{vencimentosCents:sum("vencimentosCents"),baseFgtsCents:sum("baseFgtsCents"),
+   baseInssFuncCents:sum("baseInssFuncCents"),fgtsCalculadoCents:sum("fgtsCalculadoCents"),
+   liquidoCents:sum("liquidoCents"),receiptCount:entries.length},
+  sources:[...sourceMap.keys()],reason:
+   entries.length+" recibo(s) salarial(is) distinto(s) extraído(s), sem duplicar vias. Conferir férias e pró-labore em outros documentos."};
 }
