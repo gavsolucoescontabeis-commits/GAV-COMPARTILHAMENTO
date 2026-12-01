@@ -131,7 +131,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
       esc(f.label)+'</label>').join("")+'</div>'+
     '<label for="fs12-formula-input"><strong>Fórmula personalizada</strong></label>'+
     '<input id="fs12-formula-input" type="text" maxlength="240" spellcheck="false" value="'+esc(formulaDraft)+'">'+
-    (warnings.length?'<p class="fs12-formula-warning">'+esc(warnings.join(" "))+'</p>':"")+
+    '<p id="fs12-formula-warning" class="fs12-formula-warning" aria-live="polite">'+esc(warnings.join(" "))+'</p>'+
     (formulaError?'<p class="fs12-formula-error" role="alert">'+esc(formulaError)+'</p>':"")+
     '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving?'disabled':'')+'>Salvar fórmula</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="reset-formula">Padrão</button>'+
@@ -203,6 +203,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   root.querySelector("#fs12-formula-input")?.addEventListener("input",e=>{
    formulaDraft=String(e.target.value||"").trim().toUpperCase();
    formulaError="";
+   const alert=root.querySelector("#fs12-formula-warning");
+   if(alert)alert.textContent=formulaWarnings(formulaDraft).join(" ");
   });
   root.querySelectorAll("[data-fs-part]").forEach(chk=>chk.addEventListener("change",()=>{
    const selected=formulaTerms(formulaDraft);
