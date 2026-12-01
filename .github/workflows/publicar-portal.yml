@@ -33,6 +33,7 @@ jobs:
           node --check --input-type=module < fs12.js
           node --check --input-type=module < fs12-extract.js
           node scripts/test_fs12_extraction.mjs
+          node scripts/test_fs12_cpp_preview.mjs
           node scripts/test_processing_competence.mjs
           node scripts/test_processing_payroll_system.mjs
           node --check --input-type=module < portal-office-access.js
