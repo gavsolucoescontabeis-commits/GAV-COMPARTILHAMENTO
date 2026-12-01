@@ -209,8 +209,8 @@ Deno.serve(async(req:Request)=>{
       sourceIds.some((v:any)=>typeof v!=="string"||!/^[a-f0-9-]{36}$/i.test(v))||
       new Set(sourceIds).size!==sourceIds.length)
      deny("Fontes documentais inválidas.",400);
-    if(sourceKind==="RECEIPTS"&&(item.reportStatus!=="OK"||!reportId||
-      !sourceIds.includes(reportId)))deny("Recibos sem origem validada.",400);
+    if(sourceKind==="RECEIPTS"&&(!reportId||!sourceIds.includes(reportId)))
+     deny("Recibos sem origem validada.",400);
     if(sourceKind==="REPORT"&&reportId&&!sourceIds.includes(reportId))
      deny("Resumo da folha sem origem validada.",400);
     for(const id of sourceIds)ids.push(id);
