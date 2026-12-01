@@ -358,3 +358,12 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - O cálculo de FS12 definitivo baseado em **valores efetivamente recolhidos**, e a CPP dentro de DAS/atividades tributadas em anexos diferentes, permanecem sujeitos à validação fiscal e não se confundem com esse levantamento de valores APURADOS.
 - Persistência versionada no Supabase (`gav_fs12_extractions`), referências individuais para relatórios e DARFs, validação estrita de escopo e de `month=13` no servidor. `extractor_version=5` refaz a leitura dos meses ao abrir a FS12.
 - Testes: `scripts/test_fs12_extraction.mjs` e `scripts/test_fs12_cpp_preview.mjs`, incluindo 1138/1646, exclusão de segurados/terceiros, competência errada, RAT ausente, 13º sem dupla contagem e composição de dezembro na tabela/CSV.
+
+
+## v0.13.45 — CPP sem campos vazios quando os DARFs têm linhas desalinhadas (01/12/2026)
+
+- Diagnóstico na empresa 005 A.S. Corato: o indexador encontrava DARF mensal e anual, porém o PDF agrupa código/descrição (1138 e 1646) em altura diferente dos valores de principal (≈2 pontos). `parseCppDarf` exigia código e quantia na MESMA linha e gravava `NO_TOTAL`, com CPP e RAT nulos.
+- Extrator atualizado para identificar o código e obter o PRINCIPAL das linhas imediatamente associadas, delimitando subrubricas, outros códigos e competência. Não usa INSS 1082 nem terceiros; não estima RAT ou FAP quando ausente.
+- `extractor_version=6` permite reprocessamento automático dos dados gravados com o parser antigo. DARF mensal e DARF anual do 13º são lidos separadamente; o anual entra na composição de dezembro, sem duplicar valores.
+- Interface compacta: removido o banner "não PGDAS-D definitivo", a legenda extensa "Fontes", avisos de documentos auxiliares e rodapé repetitivo, bem como a coluna "FS12 final" que estava sempre vazia. Mantida a situação de leitura e os controles de reprocessamento.
+- Exportação CSV alinhada às colunas reais da tabela; testes de regressão com DARF de código e valores em linhas separadas e composição em dezembro.
