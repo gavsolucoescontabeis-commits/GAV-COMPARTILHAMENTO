@@ -81,12 +81,31 @@ Deno.serve(async(req:Request)=>{
   const admin=check(await database.from("gav_admin_users").select("user_id").eq("user_id",user.id).eq("active",true).maybeSingle());
   if(!admin)fail("Acesso administrativo inativo.",403);
   const body=await req.json();
-  if(!["summary","markWithoutMovement","resumeMovement","setObligationException"].includes(body.action))fail("Ação inválida.",400);
+  if(!["summary","markWithoutMovement","resumeMovement","setObligationException","setPayrollSystemGav"].includes(body.action))fail("Ação inválida.",400);
   const officeId=String(body.officeId||"");
   const year=Number(body.year),month=Number(body.month);
   if(!Number.isInteger(year)||year<2020||year>2100||!Number.isInteger(month)||month<1||month>13)fail("Competência inválida.",400);
   const office=check(await database.from("gav_offices").select("id,code,display_name").eq("id",officeId).maybeSingle());
   if(!office)fail("Escritório não encontrado.",404);
+  // Marcador permanente do sistema usado para a folha: independe de mês ou ano.
+  // Não interfere nas regras de conclusão, obrigações, folha ou documentos.
+  if(body.action==="setPayrollSystemGav"){
+   const companyId=String(body.companyId||"");
+   const enabled=body.enabled;
+   if(typeof enabled!=="boolean")fail("Marcação Sistema GAV inválida.",400);
+   const company=check(await database.from("gav_companies")
+     .select("id,payroll_system_gav").eq("id",companyId).eq("office_id",officeId)
+     .eq("is_active",true).maybeSingle());
+   if(!company)fail("Empresa não encontrada neste escritório.",404);
+   const folha=check(await database.from("gav_services").select("company_id")
+     .eq("company_id",companyId).eq("service_key","FOLHA")
+     .eq("scope_status","CONFIRMADO").maybeSingle());
+   if(!folha)fail("Esta empresa não possui Folha confirmada no controle.",409);
+   const saved=check(await database.from("gav_companies").update({payroll_system_gav:enabled})
+     .eq("id",companyId).eq("office_id",officeId).eq("is_active",true)
+     .select("id,payroll_system_gav").single());
+   return respond({ok:true,companyId:saved.id,enabled:saved.payroll_system_gav});
+  }
   if(body.action==="setObligationException"){
    const companyId=String(body.companyId||"");
    const obligation=String(body.obligation||"");
@@ -134,7 +153,7 @@ Deno.serve(async(req:Request)=>{
    }).eq("id",active.id).is("end_year",null).select("id").single());
    return respond({ok:true,status:"RETOMADO",endYear:year,endMonth:month});
   }
-  const companyRows=check(await database.from("gav_companies").select("id,code,legal_name,cnpj").eq("office_id",officeId).eq("is_active",true).order("code"));
+  const companyRows=check(await database.from("gav_companies").select("id,code,legal_name,cnpj,payroll_system_gav").eq("office_id",officeId).eq("is_active",true).order("code"));
   const ids=companyRows.map((c:any)=>c.id);
   if(!ids.length)return respond({officeId,year,month,companies:[],total:0,concluded:0,pending:0});
   const synchronizedFolders=check(await database.from("gav_drive_folders")
@@ -220,6 +239,7 @@ Deno.serve(async(req:Request)=>{
      "Faltam documentos para o fechamento documental";
    return {id:c.id,code:c.code,legalName:c.legal_name,cnpj:c.cnpj,serviceKey:c.serviceKey,
      serviceLabel:parcelService?"Parcelamentos":"Folha",
+     payrollSystemGav:c.payroll_system_gav===true,
      status:withoutMovement?"SEM_MOVIMENTO":concluded?"CONCLUIDA":"PENDENTE",
      inactivityActive:!!withoutMovement&&withoutMovement.end_year===null,
      reason,evidence:records,obligationExceptions:exception,
