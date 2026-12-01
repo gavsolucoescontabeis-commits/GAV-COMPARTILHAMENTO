@@ -102,6 +102,7 @@ import {createClient} from "https://esm.sh/@supabase/supabase-js@2.76.1";
 import {pushCard,pushInit,pushToggle,pushLogout} from "./portal-push.js?v=0.13.17";
 import {buildProcessingPage} from "./portal-processing.js?v=0.13.39";
 import {createFs12} from "./fs12.js?v=0.13.37";
+import {createOfficeAccess} from "./portal-office-access.js?v=0.13.40";
 /* Experiência agora integrada ao próprio portal: carregamento independente. */
 const ROOT="https://kiunegfjbfhvvlkxqvos.supabase.co";
 const PUB="sb_publishable_QpDD6nZEdRPtvOeJCSOZ9A_FMaA2Za7";
@@ -109,7 +110,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.39";
+const GAV_PORTAL_VERSION="0.13.40";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
@@ -163,7 +164,7 @@ const M=["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO",
 const C=[["ADMISSOES","Admissões"],["RESCISOES","Rescisões"],["FERIAS","Férias"],["FOLHA","Folha de Pagamento"],["GUIAS_IMPOSTOS","Guias e Impostos"],["OUTROS","Outros Documentos"]];
 let role="",companies=[],docs=[],links=[],candidates=[],selected="",view="offices",cat="",year=new Date().getFullYear(),month="ALL",session=null,googleToken="",hasDriveSecret=false,notice="",busy=false;
 let previewAsClient=false,clientDocs=[],pilotTestCredential=null;
-let passwordChangeRequired=false,clientManaged=false,accessPanelOpen=false,accessPanelCompany="",accessStatus=null,clientCredential=null,clientInvite=null;
+let passwordChangeRequired=false,clientManaged=false,officeCanFs12=false,accessPanelOpen=false,accessPanelCompany="",accessStatus=null,clientCredential=null,clientInvite=null;
 const invitationHash=location.hash.match(/^#convite=([a-f0-9]{64})$/i);
 let activationToken=invitationHash?.[1]?.toLowerCase()||"",activationCompany=null;
 try{
@@ -203,6 +204,8 @@ function saveProcessingCompetence(){
 let processingData={officeId:"",year:0,month:0,loaded:false,companies:[],total:0,concluded:0,pending:0};
 try{officeId=sessionStorage.getItem("gav-selected-office")||""}catch(_e){}
 const adminView=()=>role==="admin"&&!previewAsClient;
+const officeView=()=>role==="office"&&!previewAsClient;
+const canUseFs12=()=>!passwordChangeRequired&&(adminView()||(officeView()&&officeCanFs12));
 const TTM_ALLOCATION_OFFICE_ID="fc028f62-0a92-4e99-a4c9-4253d9438ad2";
 let allocationEnabledIds=new Set();
 const canUseAllocations=()=>!previewAsClient&&!passwordChangeRequired&&(
@@ -223,7 +226,7 @@ const cn=v=>String(v||"").replace(/\D/g,"");
 const showError=e=>{notice=e?.message||String(e);busy=false;render()};
 const current=()=>companies.find(c=>c.id===selected);
 const currentOffice=()=>offices.find(o=>o.id===officeId);
-const officeCompanies=()=>role==="admin"?companies.filter(c=>c.office_id===officeId&&c.is_active):companies.filter(c=>c.is_active);
+const officeCompanies=()=>["admin","office"].includes(role)?companies.filter(c=>c.office_id===officeId&&c.is_active):companies.filter(c=>c.is_active);
 const officeName=o=>o?.code==="REL GAV"?"GAV":o?.display_name||"Selecione o escritório";
 const officeLabel=()=>officeName(currentOffice());
 const officeSort={TTM:0,"DS CONTÁBIL":1,"REL GAV":2,AVULSOS:3};
@@ -303,6 +306,7 @@ const experience=createExperience({invoke,esc,notify:toastMessage,refresh:render
   context:()=>({selected})});
 const fs12=createFs12({invoke,esc,refresh:render,toast:toastMessage,
   context:()=>({offices,officeId})});
+const officeAccess=createOfficeAccess({invoke,esc,refresh:render,toast:toastMessage,offices:()=>offices});
  const allocations=window.GavAllocations?.({invoke,esc,notify:toastMessage,refresh:render,
  context:()=>({allowed:canUseAllocations(),admin:adminView(),ttmOfficeId:TTM_ALLOCATION_OFFICE_ID,selected,
   companies:(adminView()?officeCompanies():companies).map(c=>({...c,allocations_enabled:allocationEnabledIds.has(c.id)}))})});
@@ -353,7 +357,7 @@ async function bootstrap(){
  if(!session){role="";render();return}
  if(session.provider_token)googleToken=session.provider_token;
  try{
-  const me=await api("me");role=me.role;passwordChangeRequired=!!me.passwordChangeRequired;clientManaged=!!me.clientManaged;companies=me.companies||[];offices=role==="admin"?(me.offices||[]).sort((a,b)=>(officeSort[a.code]??99)-(officeSort[b.code]??99)):[];links=me.linked||[];candidates=me.candidate||[];syncRuns=me.sync||[];hasDriveSecret=me.driveSecretsConfigured;
+  const me=await api("me");role=me.role;passwordChangeRequired=!!me.passwordChangeRequired;clientManaged=!!me.clientManaged;companies=me.companies||[];officeCanFs12=me.officeCanFs12===true;offices=["admin","office"].includes(role)?(me.offices||[]).sort((a,b)=>(officeSort[a.code]??99)-(officeSort[b.code]??99)):[];links=me.linked||[];candidates=me.candidate||[];syncRuns=me.sync||[];hasDriveSecret=me.driveSecretsConfigured;
   allocationEnabledIds=new Set();
   if(!passwordChangeRequired){
    try{
@@ -368,6 +372,11 @@ async function bootstrap(){
    if(!companies.some(c=>c.id===selected&&c.office_id===officeId&&c.is_active)){
     selected=officeCompanies()[0]?.id||"";
    }
+  }else if(role==="office"){
+   officeId=String(me.officeScope||"");
+   if(!offices.some(o=>o.id===officeId))throw Error("Escritório sem autorização válida.");
+   if(!companies.some(c=>c.id===selected&&c.office_id===officeId&&c.is_active))
+    selected=officeCompanies()[0]?.id||"";
   }else{
    officeId="";
    let rememberedCompany="";
@@ -390,7 +399,7 @@ async function bootstrap(){
    }catch(e){notice="A conexão Google Drive não foi restaurada: "+(e?.message||"autorize novamente pelo painel Google Drive");}
    finally{try{sessionStorage.removeItem("gav-drive-renew-start")}catch(_e){}}
   }
-  if(passwordChangeRequired){docs=[];view="home"}else await loadDocs();
+  if(passwordChangeRequired){docs=[];view=role==="office"?"security":"home"}else await loadDocs();
   if(view==="allocations"&&canUseAllocations())await allocations?.load();
    if(view==="experience"&&canUseExperience())await experience?.load();
   render();
@@ -451,20 +460,23 @@ function invitationLogin(){
 }
 function login(){
  if(activationToken)return invitationLogin();
- return `<div class="login-wrap"><section class="login-brand"><div>${brand()}</div><div><div class="gold-line"></div><div class="gav-lion-login"><img src="${lion}" alt="Símbolo GAV"></div><h1>Seus documentos.<br>Em um só lugar.</h1><p>Documentos originais organizados por empresa, competência e categoria, com acesso individual e protegido.</p></div><span class="login-foot">Compromisso, organização e responsabilidade.</span></section><section class="login-panel"><div class="eyebrow">GAV COMPARTILHAR DOCS · PORTAL SEGURO</div><h2>Bem-vindo!</h2>${notice?`<div class="error" style="display:block;margin-bottom:15px">${esc(notice)}</div>`:""}<p class="subtle">Entre com o CNPJ e a senha que você cadastrou.</p><form id="clientLogin"><div class="form-field"><label for="cnpj">CNPJ da empresa</label><input id="cnpj" class="input" placeholder="00.000.000/0000-00" autocomplete="username" required></div><div class="form-field"><label for="pwd">Senha</label><input id="pwd" class="input" type="password" autocomplete="current-password" required></div><button class="btn btn-dark login-action" type="submit">Acessar documentos</button></form><div style="margin-top:24px;border-top:1px solid #e3e3e3;padding-top:20px"><div class="subtle" style="font-size:12px;margin-bottom:10px">Acesso da administração GAV</div><button class="btn btn-line" data-do="google" ${busy?"disabled":""}>Entrar com Google · Administrador</button></div><p class="subtle" style="font-size:11px;margin-top:22px">Sua empresa precisa estar autorizada. No primeiro acesso, use o convite individual enviado pela GAV no WhatsApp. <button class="btn btn-line btn-small" data-do="activation-help" type="button">Primeiro acesso: criar minha senha</button> Para recuperar a senha, solicite à GAV.</p>${installButton()}</section></div>`;
+ return `<div class="login-wrap"><section class="login-brand"><div>${brand()}</div><div><div class="gold-line"></div><div class="gav-lion-login"><img src="${lion}" alt="Símbolo GAV"></div><h1>Seus documentos.<br>Em um só lugar.</h1><p>Documentos originais organizados por empresa, competência e categoria, com acesso individual e protegido.</p></div><span class="login-foot">Compromisso, organização e responsabilidade.</span></section><section class="login-panel"><div class="eyebrow">GAV COMPARTILHAR DOCS · PORTAL SEGURO</div><h2>Bem-vindo!</h2>${notice?`<div class="error" style="display:block;margin-bottom:15px">${esc(notice)}</div>`:""}<p class="subtle">Entre com o CNPJ e a senha que você cadastrou.</p><form id="clientLogin"><div class="form-field"><label for="cnpj">CNPJ da empresa</label><input id="cnpj" class="input" placeholder="00.000.000/0000-00" autocomplete="username" required></div><div class="form-field"><label for="pwd">Senha</label><input id="pwd" class="input" type="password" autocomplete="current-password" required></div><button class="btn btn-dark login-action" type="submit">Acessar documentos</button></form><div style="margin-top:18px;border-top:1px solid #e3e3e3;padding-top:16px"><details><summary style="cursor:pointer;font-weight:750">Acesso dos escritórios · TTM / DS Contábil</summary><form id="officeLogin" style="margin-top:14px"><div class="form-field"><label for="officeLoginEmail">E-mail do usuário</label><input class="input" id="officeLoginEmail" type="email" autocomplete="username" required></div><div class="form-field"><label for="officeLoginPass">Senha</label><input class="input" id="officeLoginPass" type="password" autocomplete="current-password" required></div><button type="submit" class="btn btn-dark">Entrar no escritório</button></form></details></div><div style="margin-top:22px;border-top:1px solid #e3e3e3;padding-top:20px"><div class="subtle" style="font-size:12px;margin-bottom:10px">Acesso da administração GAV</div><button class="btn btn-line" data-do="google" ${busy?"disabled":""}>Entrar com Google · Administrador</button></div><p class="subtle" style="font-size:11px;margin-top:22px">Sua empresa precisa estar autorizada. No primeiro acesso, use o convite individual enviado pela GAV no WhatsApp. <button class="btn btn-line btn-small" data-do="activation-help" type="button">Primeiro acesso: criar minha senha</button> Para recuperar a senha, solicite à GAV.</p>${installButton()}</section></div>`;
 }
-const nav=()=>adminView()?[["offices","Escritórios"],["home","Início"],["processing","Processamento"],["fs12","FS12 · Simples"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["drive","Google Drive"],["companies","Empresas"]]:clientManaged?[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["security","Minha senha"]]:[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[])];
+const nav=()=>adminView()?[["offices","Escritórios"],["home","Início"],["processing","Processamento"],["fs12","FS12 · Simples"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["drive","Google Drive"],["companies","Empresas"],["office-access","Usuários"]]:
+ officeView()?[["home","Central de Documentos"],...(canUseFs12()?[["fs12","FS12 · Simples"]]:[]),["security","Minha senha"]]:
+ clientManaged?[["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[]),["security","Minha senha"]]:
+ [["home","Início"],...(canUseAllocations()?[["allocations","Alocações"]]:[])];
 function shell(){
  const firm=current(),navLinks=nav(),processingWide=adminView()&&view==="processing";
  const clientSwitch=role==="client"&&!previewAsClient&&companies.length>1&&!passwordChangeRequired?
    '<div class="gav-client-switch"><label for="clientCompanySelect">Empresa para consultar</label><select id="clientCompanySelect" class="input">'+
    companies.filter(c=>c.is_active).map(c=>'<option value="'+esc(c.id)+'" '+(selected===c.id?'selected':'')+'>'+esc(c.legal_name)+' · '+esc(fmt(c.cnpj))+'</option>').join('')+
    '</select><small>Um acesso para todas as empresas autorizadas pela GAV.</small></div>':"";
- return `<div class="shell gav-portal-shell${processingWide?" gav-processing-fullscreen":""}"><aside class="side"><div class="side-top"><div class="side-logo">${brand()}</div></div><div class="side-caption">NAVEGAÇÃO</div>${navLinks.map(([id,name])=>`<button class="nav ${view===id?"active":""}" data-do="view" data-val="${id}">${esc(name)}</button>`).join("")}<div class="gav-lion-sidebar" aria-label="Símbolo da GAV Soluções Contábeis"><img src="${lion}" alt="Leão GAV"></div><div class="side-bottom"><div style="font-weight:800;margin-bottom:9px">${adminView()?"Administrador GAV":"Portal do cliente"}</div><div class="subtle" style="margin-bottom:14px">Conexão segura · v${GAV_PORTAL_VERSION}</div><button class="nav" data-do="${previewAsClient?"exit-preview":"logout"}">${previewAsClient?"Voltar à GAV":"Sair da conta"}</button></div></aside><main class="app-main"><header class="topbar"><div><span class="mobile-brand">GAV <small>SOLUÇÕES CONTÁBEIS</small></span><div class="header-title">${adminView()?"Painel administrativo":"Portal de documentos"}</div><div class="header-desc">${esc(adminView()?(officeLabel()+(firm?" · "+firm.legal_name:"")):(firm?.legal_name||"GAV Soluções Contábeis"))}</div></div><div class="top-actions"><span class="gav-version-chip" title="Versão atual">v${GAV_PORTAL_VERSION}</span>${!gavInstalled()?`<button class="btn btn-line btn-small" data-do="install-app">Instalar app</button>`:""}<div class="avatar">${adminView()?"AD":"CL"}</div><button class="btn btn-line btn-small" data-do="${previewAsClient?"exit-preview":"logout"}">${previewAsClient?"Voltar à GAV":"Sair"}</button></div></header><div class="content">${previewAsClient?`<div class="gav-client-preview-banner"><div><strong>Prévia do cliente — ${esc(firm?.legal_name||"empresa")}</strong><p>Mostra somente arquivos liberados. Não é login real e não concede acesso a ninguém.</p></div><button class="btn btn-dark btn-small" data-do="exit-preview">Voltar à administração</button></div>`:""}${notice?`<div class="error" style="display:block;margin-bottom:18px">${esc(notice)}</div>`:""}${busy?`<div class="card card-pad" style="margin-bottom:18px">Processando sua solicitação…</div>`:""}${clientSwitch}${content()}</div></main><nav class="bottom-bar" aria-label="Navegação">${navLinks.map(([id,name])=>`<button class="bottom-nav ${view===id?"active":""}" data-do="view" data-val="${id}">${esc(name)}</button>`).join("")}</nav></div>`;
+ return `<div class="shell gav-portal-shell${processingWide?" gav-processing-fullscreen":""}"><aside class="side"><div class="side-top"><div class="side-logo">${brand()}</div></div><div class="side-caption">NAVEGAÇÃO</div>${navLinks.map(([id,name])=>`<button class="nav ${view===id?"active":""}" data-do="view" data-val="${id}">${esc(name)}</button>`).join("")}<div class="gav-lion-sidebar" aria-label="Símbolo da GAV Soluções Contábeis"><img src="${lion}" alt="Leão GAV"></div><div class="side-bottom"><div style="font-weight:800;margin-bottom:9px">${adminView()?"Administrador GAV":officeView()?"Usuário do escritório":"Portal do cliente"}</div><div class="subtle" style="margin-bottom:14px">Conexão segura · v${GAV_PORTAL_VERSION}</div><button class="nav" data-do="${previewAsClient?"exit-preview":"logout"}">${previewAsClient?"Voltar à GAV":"Sair da conta"}</button></div></aside><main class="app-main"><header class="topbar"><div><span class="mobile-brand">GAV <small>SOLUÇÕES CONTÁBEIS</small></span><div class="header-title">${adminView()?"Painel administrativo":officeView()?"Central de Documentos":"Portal de documentos"}</div><div class="header-desc">${esc(adminView()||officeView()?(officeLabel()+(firm?" · "+firm.legal_name:"")):(firm?.legal_name||"GAV Soluções Contábeis"))}</div></div><div class="top-actions"><span class="gav-version-chip" title="Versão atual">v${GAV_PORTAL_VERSION}</span>${!gavInstalled()?`<button class="btn btn-line btn-small" data-do="install-app">Instalar app</button>`:""}<div class="avatar">${adminView()?"AD":officeView()?"ES":"CL"}</div><button class="btn btn-line btn-small" data-do="${previewAsClient?"exit-preview":"logout"}">${previewAsClient?"Voltar à GAV":"Sair"}</button></div></header><div class="content">${previewAsClient?`<div class="gav-client-preview-banner"><div><strong>Prévia do cliente — ${esc(firm?.legal_name||"empresa")}</strong><p>Mostra somente arquivos liberados. Não é login real e não concede acesso a ninguém.</p></div><button class="btn btn-dark btn-small" data-do="exit-preview">Voltar à administração</button></div>`:""}${notice?`<div class="error" style="display:block;margin-bottom:18px">${esc(notice)}</div>`:""}${busy?`<div class="card card-pad" style="margin-bottom:18px">Processando sua solicitação…</div>`:""}${clientSwitch}${content()}</div></main><nav class="bottom-bar" aria-label="Navegação">${navLinks.map(([id,name])=>`<button class="bottom-nav ${view===id?"active":""}" data-do="view" data-val="${id}">${esc(name)}</button>`).join("")}</nav></div>`;
 }
 const title=(name,sub)=>`<div class="page-head"><div><div class="eyebrow">CENTRAL DE DOCUMENTOS</div><h1>${esc(name)}</h1><p>${esc(sub)}</p></div></div>`;
 const officePicker=()=>adminView()?`<div class="form-field"><label for="officeSelect">Escritório</label><select id="officeSelect" class="input">${offices.map(o=>`<option value="${esc(o.id)}" ${o.id===officeId?"selected":""}>${esc(officeName(o))}</option>`).join("")}</select></div>`:"";
-const picker=()=>adminView()?`<div class="gav-scope-picker">${officePicker()}<div class="form-field"><label for="companySelect">Empresa do escritório</label><select id="companySelect" class="input" ${officeCompanies().length?"":"disabled"}>${officeCompanies().length?officeCompanies().map(c=>`<option value="${esc(c.id)}" ${c.id===selected?"selected":""}>${esc((c.code||"")+" · "+c.legal_name)}</option>`).join(""):`<option>Nenhuma empresa cadastrada</option>`}</select></div></div>`:"";
+const picker=()=>adminView()||officeView()?`<div class="gav-scope-picker">${adminView()?officePicker():""}<div class="form-field"><label for="companySelect">Empresa do escritório</label><select id="companySelect" class="input" ${officeCompanies().length?"":"disabled"}>${officeCompanies().length?officeCompanies().map(c=>`<option value="${esc(c.id)}" ${c.id===selected?"selected":""}>${esc((c.code||"")+" · "+c.legal_name)}</option>`).join(""):`<option>Nenhuma empresa cadastrada</option>`}</select></div></div>`:"";
 const filtered=()=>displayDocs().filter(d=>(year==="ALL"||d.year===Number(year))&&(month==="ALL"||d.month===Number(month))&&(view!=="category"||d.category===cat));
 // Ao entrar na categoria, priorizar a competência do mês anterior quando houver arquivos.
 // Se não houver, usar o mês corrente com arquivos; se também não houver, exibir todos os meses do ano atual.
@@ -594,6 +606,34 @@ function files(items){
   return `<div class="gav-doc-row"><label class="gav-doc-checkbox" title="Selecionar para baixar"><input type="checkbox" data-check-id="${esc(d.id)}" aria-label="Selecionar ${esc(d.file_name)}" ${checkedDocs.has(d.id)?"checked":""} ${bulkDownloading?"disabled":""}></label><span class="gav-doc-file" aria-hidden="true">${kind}</span><div class="gav-doc-main"><strong class="gav-doc-name">${esc(d.file_name)}</strong><span class="gav-doc-detail">${esc(date)}${status}</span></div><div class="gav-doc-actions"><button class="btn btn-line btn-small gav-btn-preview" data-do="pdf" data-val="${esc(d.id)}" aria-label="Visualizar ${esc(d.file_name)}">Visualizar</button><button class="btn btn-dark btn-small gav-btn-download" data-do="download" data-val="${esc(d.id)}" aria-label="Baixar ${esc(d.file_name)}">Baixar</button>${adminView()?`<button class="btn btn-line btn-small" data-do="publish" data-val="${esc(d.id)}">${d.published_at?"Revogar":"Publicar"}</button>`:""}</div></div>`;
  }).join("")}</div>`;
 }
+function officePasswordHtml(){
+ return title(passwordChangeRequired?"Primeiro acesso — crie sua senha":"Minha senha",
+  "Senha pessoal do usuário do escritório.")+
+  '<div class="card card-pad" style="max-width:530px"><p class="subtle">Use pelo menos 12 caracteres, com letras e números.</p>'+
+  '<form id="officePasswordForm"><div class="form-field"><label>Nova senha</label>'+
+  '<input id="officeNewPass" class="input" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>'+
+  '<div class="form-field"><label>Confirmar senha</label>'+
+  '<input id="officeRepeatPass" class="input" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>'+
+  '<button class="btn btn-dark" type="submit">Salvar senha</button></form></div>';
+}
+async function saveOfficePassword(e){
+ e.preventDefault();
+ if(!officeView())return;
+ const password=app.querySelector("#officeNewPass")?.value||"",
+  again=app.querySelector("#officeRepeatPass")?.value||"";
+ if(password!==again){toastMessage("As senhas não conferem.");return;}
+ if(password.length<12||!/[A-Za-z]/.test(password)||!/[0-9]/.test(password)){
+  toastMessage("Use uma senha com 12 caracteres, letras e números.");return;
+ }
+ await run(async()=>{
+  await invoke("gav-office-access","changePassword",{password});
+  const result=await sb.auth.refreshSession();
+  if(result.error)throw Error("Senha alterada. Saia e entre novamente com sua nova senha.");
+  passwordChangeRequired=false;view="home";
+  await bootstrap();
+  toastMessage("Senha definitiva salva com sucesso.");
+ });
+}
 function clientPasswordHtml(){
  return title(passwordChangeRequired?"Primeiro acesso — defina sua senha":"Minha senha",passwordChangeRequired?"Antes de acessar os documentos, cadastre sua senha definitiva.":"Altere sua senha quando precisar.")
  +'<div class="card card-pad" style="max-width:530px"><p class="subtle">A senha deve ter ao menos 12 caracteres, incluindo letras e números.</p><form id="clientPasswordForm"><div class="form-field"><label for="newClientPass">Nova senha</label><input id="newClientPass" class="input" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div><div class="form-field"><label for="repeatClientPass">Confirme a senha</label><input id="repeatClientPass" class="input" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div><button class="btn btn-dark login-action" type="submit">Salvar minha senha</button></form></div>';
@@ -640,7 +680,7 @@ function clientAccessHtml(){
 function home(){
  const firm=current(),items=displayDocs();
  if(adminView()&&!firm)return `${title("Início — "+officeLabel(),"Empresas e pastas do escritório selecionado.")}${picker()}<div class="card card-pad" style="margin-top:20px"><div class="empty">Nenhuma empresa com CNPJ cadastrado. Confira as pastas encontradas para vincular somente empresas autorizadas.</div></div>${folderCatalogHtml()}`;
- return `${title("Meus documentos",adminView()?"Conferência dos arquivos da empresa selecionada":"Documentos liberados pela GAV para sua empresa.")}${picker()}${role==="client"&&clientManaged&&!passwordChangeRequired?pushCard():""}${adminView()?`<div style="margin:12px 0 20px"><button class="btn btn-dark" data-do="client-preview">Ver como o cliente</button>${items.some(d=>d.review_status==="PENDENTE")&&links.some(l=>l.company_id===firm?.id&&l.last_synced_at)?` <button class="btn btn-line" data-do="release-history">Liberar histórico após conferência</button>`:""}${links.some(l=>l.company_id===firm?.id&&l.is_active)?` <button class="btn btn-dark" data-do="client-access">Gerenciar login do cliente</button> <button class="btn btn-line" data-do="create-company-test">Gerar login de teste</button> <button class="btn btn-line" data-do="remove-company-test">Desativar login de teste</button>`:""}${pilotTestCredential&&pilotTestCredential.cnpj===firm?.cnpj?`<div class="card card-pad" style="margin-top:14px"><strong>Acesso de teste criado (não encaminhe ao cliente)</strong><p>CNPJ de acesso: <strong>${esc(pilotTestCredential.cnpj)}</strong></p><p>Senha de teste: <code style="user-select:all;overflow-wrap:anywhere">${esc(pilotTestCredential.password)}</code></p><p class="subtle">Para testar o login real sem sair da GAV, abra o portal em uma janela anônima e entre com o CNPJ e esta senha. Apenas os arquivos publicados ficarão visíveis.</p></div>`:""}<p class="subtle" style="margin-top:9px">Novos arquivos são liberados automaticamente. Publicar serve para o histórico antigo ainda pendente; Revogar oculta um arquivo.</p></div>`:""}${adminView()?clientAccessHtml():""}${firm?`<div class="hero"><div><small>ÁREA EXCLUSIVA DA EMPRESA</small><h2>${esc(firm.legal_name)}</h2><p>CNPJ ${esc(fmt(firm.cnpj))} · Documentos por competência e categoria.</p></div></div>`:""}<div class="stats"><div class="card stat"><span class="caption">${adminView()?"Documentos cadastrados":"Documentos disponíveis"}</span><strong>${items.length}</strong></div>${adminView()?`<div class="card stat"><span class="caption">Documentos liberados</span><strong>${items.filter(x=>x.published_at).length}</strong></div>`:""}<div class="card stat"><span class="caption">Categorias com arquivos</span><strong>${new Set(items.map(x=>x.category)).size}</strong></div></div><div class="section-title">Categorias</div><div class="cat-grid gav-cat-grid-seven">${C.map(([id,n])=>`<button class="category" data-do="cat" data-val="${id}"><span class="cat-name">${esc(n)}</span><span class="cat-count">${items.filter(d=>d.category===id).length} documento(s)</span></button>`).join("")}${canUseExperience()?`<button type="button" class="category gav-category-experience" data-do="view" data-val="experience" aria-label="Consultar experiência dos empregados da empresa"><span class="cat-name">Experiência</span><span class="cat-count">Prazos 45 + 45 dias</span></button>`:""}</div><div class="section-title">Documentos recentes</div><div class="card card-pad">${selectionBar(items.slice().sort(documentSort).slice(0,5))}${files(items.slice().sort(documentSort).slice(0,5))}</div>`;
+ return `${title(officeView()?"Central de Documentos":"Meus documentos",adminView()?"Conferência dos arquivos da empresa selecionada":officeView()?"Documentos publicados das empresas do escritório.":"Documentos liberados pela GAV para sua empresa.")}${picker()}${role==="client"&&clientManaged&&!passwordChangeRequired?pushCard():""}${adminView()?`<div style="margin:12px 0 20px"><button class="btn btn-dark" data-do="client-preview">Ver como o cliente</button>${items.some(d=>d.review_status==="PENDENTE")&&links.some(l=>l.company_id===firm?.id&&l.last_synced_at)?` <button class="btn btn-line" data-do="release-history">Liberar histórico após conferência</button>`:""}${links.some(l=>l.company_id===firm?.id&&l.is_active)?` <button class="btn btn-dark" data-do="client-access">Gerenciar login do cliente</button> <button class="btn btn-line" data-do="create-company-test">Gerar login de teste</button> <button class="btn btn-line" data-do="remove-company-test">Desativar login de teste</button>`:""}${pilotTestCredential&&pilotTestCredential.cnpj===firm?.cnpj?`<div class="card card-pad" style="margin-top:14px"><strong>Acesso de teste criado (não encaminhe ao cliente)</strong><p>CNPJ de acesso: <strong>${esc(pilotTestCredential.cnpj)}</strong></p><p>Senha de teste: <code style="user-select:all;overflow-wrap:anywhere">${esc(pilotTestCredential.password)}</code></p><p class="subtle">Para testar o login real sem sair da GAV, abra o portal em uma janela anônima e entre com o CNPJ e esta senha. Apenas os arquivos publicados ficarão visíveis.</p></div>`:""}<p class="subtle" style="margin-top:9px">Novos arquivos são liberados automaticamente. Publicar serve para o histórico antigo ainda pendente; Revogar oculta um arquivo.</p></div>`:""}${adminView()?clientAccessHtml():""}${firm?`<div class="hero"><div><small>ÁREA EXCLUSIVA DA EMPRESA</small><h2>${esc(firm.legal_name)}</h2><p>CNPJ ${esc(fmt(firm.cnpj))} · Documentos por competência e categoria.</p></div></div>`:""}<div class="stats"><div class="card stat"><span class="caption">${adminView()?"Documentos cadastrados":"Documentos disponíveis"}</span><strong>${items.length}</strong></div>${adminView()?`<div class="card stat"><span class="caption">Documentos liberados</span><strong>${items.filter(x=>x.published_at).length}</strong></div>`:""}<div class="card stat"><span class="caption">Categorias com arquivos</span><strong>${new Set(items.map(x=>x.category)).size}</strong></div></div><div class="section-title">Categorias</div><div class="cat-grid gav-cat-grid-seven">${C.map(([id,n])=>`<button class="category" data-do="cat" data-val="${id}"><span class="cat-name">${esc(n)}</span><span class="cat-count">${items.filter(d=>d.category===id).length} documento(s)</span></button>`).join("")}${canUseExperience()?`<button type="button" class="category gav-category-experience" data-do="view" data-val="experience" aria-label="Consultar experiência dos empregados da empresa"><span class="cat-name">Experiência</span><span class="cat-count">Prazos 45 + 45 dias</span></button>`:""}</div><div class="section-title">Documentos recentes</div><div class="card card-pad">${selectionBar(items.slice().sort(documentSort).slice(0,5))}${files(items.slice().sort(documentSort).slice(0,5))}</div>`;
 }
 function recent(){
  const arr=filtered().slice().sort(documentSort),years=[...new Set([new Date().getFullYear(),...displayDocs().map(d=>d.year).filter(Boolean)])].sort((a,b)=>b-a);
@@ -820,7 +860,7 @@ function drivePage(){
  }).join("")}
  </div></div>`;
 }
-function content(){if(view==="companies"&&adminView())return companiesPage();if(clientManaged&&(passwordChangeRequired||view==="security"))return clientPasswordHtml();if(!companies.length)return title("Sem empresas autorizadas","O acesso está ativo, mas não há vínculo de empresa. Solicite liberação à GAV.");if(view==="offices"&&adminView())return officesPage();if(view==="companies"&&adminView())return companiesPage();if(view==="drive"&&adminView())return drivePage();if(view==="processing"&&adminView())return processingPage();if(view==="fs12"&&adminView())return fs12.page();if(view==="allocations"&&canUseAllocations())return allocations?allocations.page():title("Alocações","Carregamento indisponível.");if(view==="experience"&&canUseExperience())return experience.page();if(view==="recent"||view==="category")return recent();return home()}
+function content(){if(view==="office-access"&&adminView())return officeAccess.page();if(officeView()&&(passwordChangeRequired||view==="security"))return officePasswordHtml();if(view==="companies"&&adminView())return companiesPage();if(clientManaged&&(passwordChangeRequired||view==="security"))return clientPasswordHtml();if(!companies.length)return title("Sem empresas autorizadas","O acesso está ativo, mas não há vínculo de empresa. Solicite liberação à GAV.");if(view==="offices"&&adminView())return officesPage();if(view==="companies"&&adminView())return companiesPage();if(view==="drive"&&adminView())return drivePage();if(view==="processing"&&adminView())return processingPage();if(view==="fs12"&&canUseFs12())return fs12.page();if(view==="allocations"&&canUseAllocations())return allocations?allocations.page():title("Alocações","Carregamento indisponível.");if(view==="experience"&&canUseExperience())return experience.page();if(view==="recent"||view==="category")return recent();return home()}
 function toastMessage(message){
  document.querySelectorAll(".gav-toast").forEach(e=>e.remove());
  const node=document.createElement("div");
@@ -921,7 +961,8 @@ function render(){
  app.innerHTML=role?shell():login();
  if(view==="allocations"&&canUseAllocations())allocations?.attach(app);
  if(view==="experience"&&canUseExperience())experience?.attach(app);
- if(view==="fs12"&&adminView())fs12.attach(app);
+ if(view==="fs12"&&canUseFs12())fs12.attach(app);
+ if(view==="office-access"&&adminView())officeAccess.attach(app);
  app.querySelectorAll("[data-do]").forEach(b=>b.addEventListener("click",handle));
  // Identificação Sistema GAV: grava diretamente na empresa (não na competência).
  // Só atualiza o indicador depois de confirmação do servidor.
@@ -961,6 +1002,8 @@ function render(){
   refreshSelectionToolbar();
  });
  app.querySelector("#clientLogin")?.addEventListener("submit",loginClient);
+ app.querySelector("#officeLogin")?.addEventListener("submit",loginOffice);
+ app.querySelector("#officePasswordForm")?.addEventListener("submit",saveOfficePassword);
  app.querySelector("#companyEditorForm")?.addEventListener("submit",saveCompanyEditor);
  for(const [field,key] of [["companyCnpj","cnpj"],["companyLegalName","legalName"],["companyCode","code"]]){
   app.querySelector("#"+field)?.addEventListener("input",e=>{companyDraft[key]=e.target.value});
@@ -1085,7 +1128,7 @@ async function changeOffice(id){
  });
 }
 async function changeCompany(id){
- if(role==="admin"&&!officeCompanies().some(c=>c.id===id)){
+ if(["admin","office"].includes(role)&&!officeCompanies().some(c=>c.id===id)){
   toastMessage("Selecione uma empresa do escritório atual.");return;
  }
  if(!companies.some(c=>c.id===id))return;
@@ -1141,6 +1184,17 @@ async function completeActivation(e){
    email:"cliente-"+companyCnpj+"@acesso.gavsolucoescontabeis.com.br",password});
   if(error){notice="Senha criada. Faça login com seu CNPJ e a senha que acabou de cadastrar.";return}
   await bootstrap();
+ });
+}
+async function loginOffice(e){
+ e.preventDefault();
+ const email=String(app.querySelector("#officeLoginEmail")?.value||"").trim().toLowerCase(),
+ password=app.querySelector("#officeLoginPass")?.value||"";
+ if(!email||!password){notice="Informe seu e-mail e senha.";render();return;}
+ await run(async()=>{
+  const {error}=await sb.auth.signInWithPassword({email,password});
+  if(error)throw Error("E-mail ou senha inválidos.");
+  selected="";await bootstrap();
  });
 }
 async function loginClient(e){e.preventDefault();const id=cn(app.querySelector("#cnpj")?.value),password=app.querySelector("#pwd")?.value;if(id.length!==14){notice="Informe um CNPJ com 14 números.";render();return}await run(async()=>{const {error}=await sb.auth.signInWithPassword({email:"cliente-"+id+"@acesso.gavsolucoescontabeis.com.br",password});if(error)throw Error("CNPJ ou senha inválidos.");selected="";try{sessionStorage.removeItem("gav-client-company")}catch(_e){}await bootstrap()})}
@@ -1240,7 +1294,8 @@ async function handle(e){
   resetSelection();listPage=0;view=v;cat="";year=new Date().getFullYear();month="ALL";navigationHistory.length=0;
   if(v==="recent")suggestDocumentPeriod();
   if(v==="processing"&&adminView())await run(loadProcessing);
-  else if(v==="fs12"&&adminView())await fs12.load();
+  else if(v==="fs12"&&canUseFs12())await fs12.load();
+  else if(v==="office-access"&&adminView())await officeAccess.load();
   else if(v==="allocations"&&canUseAllocations())await run(async()=>{if(!allocations)throw Error("Módulo de alocações indisponível.");await allocations.load()});
   else if(v==="experience"&&canUseExperience())await run(async()=>{await experience.load()});
   else if(v==="companies"&&adminView())await run(()=>loadCompanyFolders({forceRefresh:true}));
