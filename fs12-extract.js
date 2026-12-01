@@ -190,3 +190,28 @@ export function parseFgtsDetalhe(pages,fgtsGuiaCents){
  }
  return unchecked;
 }
+
+
+/** Retorna as linhas VISUAIS do PDF. Em páginas rotacionadas, o viewport
+ * converte as coordenadas originais da folha em X/Y de tela antes de ordenar. */
+export function groupPdfTextItems(items,viewport=null){
+ const positions=[];
+ for(const item of items||[]){
+  if(!item?.str)continue;
+  let x=Number(item.transform?.[4]||0),y=Number(item.transform?.[5]||0);
+  if(viewport)[x,y]=viewport.convertToViewportPoint(x,y);
+  positions.push({x,y,s:String(item.str)});
+ }
+ positions.sort((a,b)=>(viewport?a.y-b.y:b.y-a.y)||a.x-b.x);
+ const grouped=[];
+ const tolerance=viewport?2.3:0.51;
+ for(const part of positions){
+  let line=grouped.at(-1);
+  if(!line||Math.abs(line.y-part.y)>tolerance){
+   line={y:part.y,parts:[]};
+   grouped.push(line);
+  }
+  line.parts.push(part);
+ }
+ return grouped.map(line=>line.parts.sort((a,b)=>a.x-b.x).map(x=>x.s).join(" ").trim()).filter(Boolean);
+}
