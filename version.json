@@ -1,5 +1,5 @@
 {
-  "version": "0.13.40",
+  "version": "0.13.41",
   "release": "2026-12-01",
-  "notes": "Controle por usuário: novos logins dos escritórios TTM e DS com acesso à Central de Documentos das empresas do próprio escritório e FS12 autorizada. FS12 pode ser liberada individualmente ao cliente por CNPJ. Gestão de usuários na administração GAV, senha provisória obrigatória e suspensão de acesso."
+  "notes": "FS12: leitura subsidiária de recibos salariais (totais e bases) quando faltar o relatório geral, sem duplicar vias e com conferência de competência; botão Atualizar documentos sincroniza o Drive no login administrativo. Sem aprovação fiscal automática."
 }
