@@ -32,6 +32,8 @@ jobs:
           node --check --input-type=module < portal.js
           node --check --input-type=module < fs12.js
           node --check --input-type=module < fs12-extract.js
+          node --check --input-type=module < fs12-formula.js
+          node scripts/test_fs12_formula.mjs
           node scripts/test_fs12_extraction.mjs
           node scripts/test_fs12_cpp_preview.mjs
           node scripts/test_processing_competence.mjs
@@ -45,7 +47,7 @@ jobs:
       - name: Preparar somente arquivos públicos
         run: |
           mkdir -p _site
-          cp index.html portal.js portal-office-access.js fs12.js fs12-extract.js portal-push.js portal-processing.js allocations.js portal-ui.css manifest.webmanifest sw.js version.json _site/
+          cp index.html portal.js portal-office-access.js fs12.js fs12-extract.js fs12-formula.js portal-push.js portal-processing.js allocations.js portal-ui.css manifest.webmanifest sw.js version.json _site/
           cp -R assets _site/assets
           python scripts/build_gav_icons.py _site
           touch _site/.nojekyll
