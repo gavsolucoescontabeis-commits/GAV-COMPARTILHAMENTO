@@ -41,29 +41,38 @@ function kind(doc:any):"report"|"darf"|"fgts"|"dctf"|null{
    !/\b(RECIBO|DARF|FGTS|DCTF|ESOCIAL)\b/.test(name))return "report";
  return null;
 }
-async function admin(req:Request){
+async function authorized(req:Request){
  if(req.method!=="POST"||(req.headers.get("origin")&&req.headers.get("origin")!==origin))
   deny("Origem não autorizada.",403);
  const token=(req.headers.get("authorization")||"").replace(/^Bearer /i,"");
  if(!token)deny("Entre na sua conta GAV.",401);
  const {data:{user},error}=await db.auth.getUser(token);
- if(error||!user||user.email?.toLowerCase()!=="gavsolucoescontabeis@gmail.com"||
-  !user.email_confirmed_at||!user.app_metadata?.providers?.includes("google"))
-  deny("Apenas a administração GAV pode acessar a FS12.",403);
- const authorized=checked(await db.from("gav_admin_users").select("user_id")
+ if(error||!user)deny("Sessão inválida.",401);
+ const owner=user.email?.toLowerCase()==="gavsolucoescontabeis@gmail.com"&&
+  !!user.email_confirmed_at&&!!user.app_metadata?.providers?.includes("google");
+ if(owner){
+  const admin=checked(await db.from("gav_admin_users").select("user_id")
+   .eq("user_id",user.id).eq("active",true).maybeSingle());
+  if(admin)return {user,isAdmin:true,officeId:null};
+ }
+ const grant=checked(await db.from("gav_office_users")
+  .select("office_id,can_documents,can_fs12,password_change_required")
   .eq("user_id",user.id).eq("active",true).maybeSingle());
- if(!authorized)deny("Administração GAV inativa.",403);
- return user;
+ if(!grant||user.app_metadata?.gav_account_kind!=="office"||
+  !grant.can_documents||!grant.can_fs12||grant.password_change_required||
+  user.app_metadata?.gav_password_change_required===true)
+  deny("Acesso à FS12 não autorizado para este usuário.",403);
+ return {user,isAdmin:false,officeId:String(grant.office_id)};
 }
-async function pageDocuments(companyId:string,years:number[]){
+async function pageDocuments(companyId:string,years:number[],isAdmin:boolean){
  const docs:any[]=[];
  for(let page=0;page<20;page++){
   const batch=checked(await db.from("gav_documents")
-   .select("id,file_name,mime_type,relative_path,category,year,month,review_status,drive_modified_at")
+   .select("id,file_name,mime_type,relative_path,category,year,month,review_status,published_at,drive_modified_at")
    .eq("company_id",companyId).in("year",years)
    .in("category",["FOLHA","GUIAS_IMPOSTOS"])
    .range(page*500,page*500+499).order("id"));
-  docs.push(...batch);
+  docs.push(...(isAdmin?batch:batch.filter((d:any)=>d.review_status==="APROVADO"&&!!d.published_at)));
   if(batch.length<500)return docs;
  }
  deny("Acervo muito extenso. Divida a consulta antes de aprovar valores.",409);
@@ -89,13 +98,13 @@ function totalCents(rows:any[],months:any[]){
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  try{
-  const user=await admin(req),body=await req.json();
+  const access=await authorized(req),user=access.user,body=await req.json();
   const action=String(body.action||""),pa=String(body.pa||"2026-11");
   const months=periods(pa),keys=new Set(months.map(m=>m.key));
   const companies=checked(await db.from("gav_companies")
    .select("id,office_id,code,cnpj,legal_name,is_active").eq("is_active",true).order("legal_name"));
   if(action==="overview"){
-   const officeId=String(body.officeId||"");
+   const officeId=access.isAdmin?String(body.officeId||""):String(access.officeId);
    const scoped=companies.filter((c:any)=>!officeId||c.office_id===officeId);
    if(officeId&&!checked(await db.from("gav_offices").select("id").eq("id",officeId).maybeSingle()))
     deny("Escritório inválido.",404);
@@ -114,8 +123,10 @@ Deno.serve(async(req:Request)=>{
   const companyId=String(body.companyId||"");
   const company=companies.find((c:any)=>c.id===companyId);
   if(!company)deny("Empresa não cadastrada ou inativa.",404);
+  if(!access.isAdmin&&company.office_id!==access.officeId)
+   deny("Empresa fora do escritório autorizado.",403);
   if(action==="company"){
-   const all=await pageDocuments(companyId,[2025,2026]);
+   const all=await pageDocuments(companyId,[2025,2026],access.isAdmin);
    const eligible=new Set([...keys,...months.map(m=>String(m.year)+"-13")]);
    const manifest:any={};
    for(const p of months)manifest[p.key]={report:[],darf:[],fgts:[],dctf:[],additional13:[]};
@@ -189,14 +200,15 @@ Deno.serve(async(req:Request)=>{
    }
    const unique=[...new Set(ids)];
    const documents=unique.length?checked(await db.from("gav_documents")
-    .select("id,company_id,year,month,mime_type,drive_modified_at")
+    .select("id,company_id,year,month,mime_type,review_status,published_at,drive_modified_at")
     .eq("company_id",companyId).in("id",unique)):[];
    for(const row of normalized){
     for(const which of ["report","fgts"]){
      const id=row[which+"_document_id"];
      if(!id){row[which+"_modified_at"]=null;continue;}
      const doc=documents.find((d:any)=>d.id===id);
-     if(!doc||doc.year!==row.year||doc.month!==row.month||doc.mime_type!=="application/pdf")
+     if(!doc||doc.year!==row.year||doc.month!==row.month||doc.mime_type!=="application/pdf"||
+      (!access.isAdmin&&(doc.review_status!=="APROVADO"||!doc.published_at)))
       deny("Arquivo inválido ou de outra competência.",403);
      row[which+"_modified_at"]=doc.drive_modified_at||null;
     }
@@ -206,6 +218,7 @@ Deno.serve(async(req:Request)=>{
    return reply({ok:true,saved:normalized.length});
   }
   if(action==="save"){
+   if(!access.isAdmin)deny("A revisão fiscal só pode ser confirmada pela administração GAV.",403);
    const y=Number(body.year),m=Number(body.month),key=y+"-"+String(m).padStart(2,"0");
    if(!keys.has(key))deny("A competência não pertence à FS12 selecionada.",400);
    const money=(v:any)=>{
