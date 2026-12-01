@@ -59,4 +59,63 @@ assert.ok(!html.includes("<strong>Fontes:</strong>"),
  "Não mostrar rodapé explicativo de fontes");
 assert.ok(!html.includes("<th>FS12 final</th>"),
  "Remover coluna final sem valores");
+
+
+// Layout solicitado: 13 colunas, sem a conferência FGTS, base INSS de
+// recibos e FGTS calculado. A operação interna da extração não muda.
+const table=html.match(/<table>[\s\S]*?<\/table>/)?.[0];
+assert.ok(table,"Tabela de 12 competências renderizada");
+const thead=table.match(/<thead>[\s\S]*?<\/thead>/)?.[0]||"";
+assert.equal((thead.match(/<th>/g)||[]).length,13,"Tabela deve ter 13 colunas");
+for(const heading of ["Competência","Vencimentos mensais","13º integral (dez.)",
+ "Total vencimentos + 13º","Base FGTS","Base INSS empresa",
+ "FGTS mensal","FGTS 13º","FGTS total","CPP empresa","RAT","CPP 13º","CPP total"]){
+ assert.ok(thead.includes("<th>"+heading+"</th>"),"Coluna exigida: "+heading);
+}
+for(const removed of ["INSS (base dos recibos)","FGTS calculado",
+ "Conferência FGTS","FS12 final","FGTS mensal na guia"]){
+ assert.ok(!thead.includes(removed),"Coluna removida da tabela: "+removed);
+}
+assert.equal((november.match(/<td\b/g)||[]).length,13,"Novembro alinhado aos cabeçalhos");
+assert.equal((december.match(/<td\b/g)||[]).length,13,"Dezembro alinhado aos cabeçalhos");
+const total=table.match(/<tr class="fs12-total">[\s\S]*?<\/tr>/)?.[0];
+assert.equal((total?.match(/<td\b/g)||[]).length,13,"Total alinhado aos cabeçalhos");
+const compact=ui.match(/min-width:(\d+)px;table-layout:fixed/)?.[1];
+assert.ok(compact&&Number(compact)<=1300,"Diminuir a rolagem horizontal");
+assert.ok(ui.includes("td:first-child{text-align:left;width:90px"),
+ "Diminuir espaço entre Competência e Vencimentos");
+// A exportação CSV também precisa ter o MESMO número de colunas.
+let blobExport=null,csvClick=null;
+const prevDocument=globalThis.document;
+const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
+const oldTimeout=globalThis.setTimeout;
+try{
+ URL.createObjectURL=(blob)=>{blobExport=blob;return "blob:test-fs12"};
+ URL.revokeObjectURL=()=>{};
+ globalThis.setTimeout=()=>0;
+ globalThis.document={
+  getElementById:()=>true,
+  createElement:()=>({href:"",download:"",click:()=>{},remove:()=>{}}),
+  body:{appendChild:()=>{}}
+ };
+ fs12.attach({
+  querySelector:()=>null,
+  querySelectorAll:()=>[{dataset:{fs:"csv"},addEventListener:(_,cb)=>{csvClick=cb}}]
+ });
+ assert.equal(typeof csvClick,"function","Exportação CSV conectada");
+ csvClick();
+ assert.ok(blobExport,"Exportação gerou arquivo");
+ const csvText=await blobExport.text();
+ const csvRows=csvText.trim().replace(/^\uFEFF/,"").split("\r\n")
+  .map(x=>x.split(";"));
+ assert.equal(csvRows.length,14,"CSV com cabeçalho, 12 competências e total");
+ assert.ok(csvRows.every(row=>row.length===13),"CSV deve ter 13 colunas em todas as linhas");
+ assert.ok(csvRows[0].join(" ").includes("FGTS mensal (R$)"),"Coluna FGTS mensal no CSV");
+ assert.ok(!csvRows[0].join(" ").includes("FGTS calculado"),"CSV sem FGTS calculado");
+ assert.ok(!csvRows[0].join(" ").includes("Base INSS recibos"),"CSV sem base dos recibos");
+}finally{
+ URL.createObjectURL=create;URL.revokeObjectURL=revoke;
+ globalThis.setTimeout=oldTimeout;globalThis.document=prevDocument;
+}
+
 console.log("FS12: prévia anual 13º e CPP/RAT por mês sem dupla contagem — OK.");
