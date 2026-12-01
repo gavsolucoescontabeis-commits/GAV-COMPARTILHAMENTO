@@ -27,7 +27,7 @@ function periods(pa:string){
 function normalize(value:unknown){
  return String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
 }
-function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"dctf"|null{
+function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"fgtsDetail"|"dctf"|null{
  if(doc.mime_type!=="application/pdf")return null;
  const name=normalize(doc.file_name),path=normalize(doc.relative_path);
  if(/\b(RESCISAO|RESCISORIO|FERIAS|ADMISSAO|PARCELAMENTO|ATRASO|MULTA|CONSIGNADO)\b/.test(name))return null;
@@ -35,6 +35,11 @@ function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"dctf"|null{
  if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO ?(?:DE )?(?:CREDITOS|DEBITOS)|TOTAL CONTRIB)\b/.test(name))return "dctf";
  if(/\b(DARF|GPS)\b/.test(name)&&
    /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
+ // Detalhamento da guia FGTS Digital permite distinguir tipo 11 (mensal)
+ // e tipo 12 (13º). Não é a mesma coisa que a guia de recolhimento.
+ if(doc.category==="FOLHA"&&/\bFGTS\b/.test(name)&&
+   /\b(RELATORIO|DETALHAMENTO|ANALITICO)\b/.test(name))
+   return "fgtsDetail";
  if(/\b(FGTS|GRF)\b/.test(name)&&!/\b(RELATORIO|EXTRATO|RESUMO|ANALITICO|RECIBO)\b/.test(name))return "fgts";
  // Recibos salariais devem corresponder ao mês do documento, nunca somar o
  // recibo de dezembro arquivado por engano na pasta de novembro.
@@ -146,7 +151,7 @@ Deno.serve(async(req:Request)=>{
    const all=await pageDocuments(companyId,[2025,2026],access.isAdmin);
    const eligible=new Set([...keys,...months.map(m=>String(m.year)+"-13")]);
    const manifest:any={};
-   for(const p of months)manifest[p.key]={report:[],receipt:[],darf:[],fgts:[],dctf:[],additional13:[]};
+   for(const p of months)manifest[p.key]={report:[],receipt:[],darf:[],fgts:[],fgtsDetail:[],dctf:[],additional13:[]};
    for(const doc of all){
     const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
     if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
@@ -200,7 +205,20 @@ Deno.serve(async(req:Request)=>{
     seen.add(key);
     if(!statuses.includes(item.reportStatus)||!statuses.includes(item.fgtsStatus))
      deny("Status da leitura inválido.",400);
-    const reportId=item.reportDocumentId||null,fgtsId=item.fgtsDocumentId||null;
+    const reportId=item.reportDocumentId||null,fgtsId=item.fgtsDocumentId||null,
+     fgtsDetailId=item.fgtsDetailDocumentId||null,detailStatus=String(item.fgtsDetailStatus||"NO_FILE");
+    if(!["NO_FILE","UNVERIFIED","VERIFIED","ERROR"].includes(detailStatus))
+     deny("Status do detalhamento FGTS inválido.",400);
+    const detailTotals=safeTotals(item.fgtsDetailTotals,
+     ["fgtsMensalGuiaCents","fgts13GuiaCents","fgtsDetalheTotalCents"]);
+    if(detailStatus==="VERIFIED"){
+     if(!fgtsDetailId||item.fgtsStatus!=="OK"||!fgtsId||
+      [detailTotals.fgtsMensalGuiaCents,detailTotals.fgts13GuiaCents,detailTotals.fgtsDetalheTotalCents]
+       .some((v)=>!Number.isSafeInteger(v))||
+      detailTotals.fgtsMensalGuiaCents+detailTotals.fgts13GuiaCents!==detailTotals.fgtsDetalheTotalCents||
+      detailTotals.fgtsDetalheTotalCents!==item.fgtsTotals?.fgtsGuiaCents)
+       deny("A discriminação do FGTS não confere com a guia.",400);
+    }
     const sourceKind=String(item.reportSourceKind||"NONE");
     if(!["NONE","REPORT","RECEIPTS"].includes(sourceKind))
      deny("Origem documental inválida.",400);
@@ -214,7 +232,7 @@ Deno.serve(async(req:Request)=>{
     if(sourceKind==="REPORT"&&reportId&&!sourceIds.includes(reportId))
      deny("Resumo da folha sem origem validada.",400);
     for(const id of sourceIds)ids.push(id);
-    for(const id of [reportId,fgtsId]){
+    for(const id of [reportId,fgtsId,fgtsDetailId]){
      if(id!==null&&(!/^[a-f0-9-]{36}$/i.test(String(id))))deny("Identificador de PDF inválido.",400);
      if(id)ids.push(id);
     }
@@ -227,7 +245,9 @@ Deno.serve(async(req:Request)=>{
      report_reason:reportReason,report_source_kind:sourceKind,report_sources:sourceIds.map((id:string)=>({id})),
      fgts_document_id:fgtsId,fgts_status:item.fgtsStatus,
      fgts_totals:safeTotals(item.fgtsTotals,["fgtsGuiaCents"]),
-     fgts_reason:fgtsReason,extractor_version:2,updated_by:user.id,updated_at:new Date().toISOString()});
+     fgts_reason:fgtsReason,fgts_detail_document_id:fgtsDetailId,
+     fgts_detail_status:detailStatus,fgts_detail_totals:detailTotals,
+     extractor_version:3,updated_by:user.id,updated_at:new Date().toISOString()});
    }
    const unique=[...new Set(ids)];
    const documents=unique.length?checked(await db.from("gav_documents")
@@ -242,7 +262,7 @@ Deno.serve(async(req:Request)=>{
       deny("Origem documental fora da competência ou não autorizada.",403);
      return {id:source.id,modifiedAt:doc.drive_modified_at||null};
     });
-    for(const which of ["report","fgts"]){
+    for(const which of ["report","fgts","fgts_detail"]){
      const id=row[which+"_document_id"];
      if(!id){row[which+"_modified_at"]=null;continue;}
      const doc=documents.find((d:any)=>d.id===id);
