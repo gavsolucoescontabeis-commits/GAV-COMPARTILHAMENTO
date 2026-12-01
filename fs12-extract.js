@@ -143,3 +143,50 @@ export function parseRecibos(files,expected={}) {
   sources:[...sourceMap.keys()],reason:
    entries.length+" recibo(s) salarial(is) distinto(s) extraído(s), sem duplicar vias. Conferir férias e pró-labore em outros documentos."};
 }
+
+
+/**
+ * Conferência do detalhamento da guia FGTS Digital, por "Tipo de Valor".
+ * Código 11 = mensal; código 12 = 13º salário. Exige reconciliação exata
+ * com o TOTAL da guia: juros, multa, rescisão e demais itens desconhecidos
+ * nunca são rotulados erroneamente como "divergência mensal".
+ */
+export function parseFgtsDetalhe(pages,fgtsGuiaCents){
+ const unchecked={status:"UNVERIFIED",totals:{},
+  reason:"Não foi possível comprovar a composição mensal/13º no detalhamento da guia."};
+ if(!Number.isSafeInteger(fgtsGuiaCents)||fgtsGuiaCents<0)return unchecked;
+ for(const page of pages||[]){
+  const lines=(page.lines||[]).map(normalize);
+  const entire=lines.join(" ");
+  if(!/\bTIPO DE VALOR\b/.test(entire))continue;
+  const pat=/\b(?:0?[1-9]|1[0-2])\s*\/\s*20\d{2}\s+(11|12)\s*[-–]\s*FGTS\s+(MENSAL|13\s*[°ºO]?\s*SALARIO)\b/g;
+  const matches=[...entire.matchAll(pat)];
+  if(!matches.length)continue;
+  const byCode={11:0,12:0};
+  let invalid=false;
+  for(let i=0;i<matches.length;i++){
+   const current=matches[i];
+   const start=current.index+current[0].length;
+   const next=matches[i+1]?.index??entire.length;
+   const totalIndex=entire.indexOf("TOTAL FGTS",start);
+   const stop=totalIndex>=0?Math.min(totalIndex,next):next;
+   const values=amounts(entire.slice(start,stop));
+   if(values.length<2){invalid=true;break;}
+   // Depois da identificação e quantidade: 1º valor=base, 2º=depósito FGTS.
+   const amount=values[1],code=current[1];
+   byCode[code]+=amount;
+  }
+  if(invalid)continue;
+  // Somente linhas do RESUMO POR TIPO DE VALOR, nunca totais das páginas
+  // que repetem trabalhadores/estabelecimentos.
+  const totalLine=lines.find(x=>x.startsWith("TOTAL FGTS")&&amounts(x).length>=2);
+  const reportTotal=totalLine?amounts(totalLine).at(-1):null;
+  const mensal=byCode[11],thirteenth=byCode[12];
+  if(reportTotal===fgtsGuiaCents&&mensal+thirteenth===fgtsGuiaCents)
+   return {status:"VERIFIED",totals:{
+    fgtsMensalGuiaCents:mensal,fgts13GuiaCents:thirteenth,
+    fgtsDetalheTotalCents:reportTotal},
+    reason:"Composição comprovada no relatório por tipo de valor (11 mensal; 12 décimo terceiro)."};
+ }
+ return unchecked;
+}
