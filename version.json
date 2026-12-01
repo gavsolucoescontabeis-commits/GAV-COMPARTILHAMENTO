@@ -1,5 +1,5 @@
 {
-  "version": "0.13.41",
+  "version": "0.13.42",
   "release": "2026-12-01",
-  "notes": "FS12: leitura subsidiária de recibos salariais (totais e bases) quando faltar o relatório geral, sem duplicar vias e com conferência de competência; botão Atualizar documentos sincroniza o Drive no login administrativo. Sem aprovação fiscal automática."
+  "notes": "FS12: conferência de FGTS mensal (código 11) e 13º (código 12) no detalhamento da guia, sem falso alerta por diferença entre mensal e total. Parcelas discriminadas em colunas separadas; composição sem detalhes fica pendente."
 }
