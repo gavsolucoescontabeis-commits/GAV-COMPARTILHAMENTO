@@ -27,7 +27,7 @@ function periods(pa:string){
 function normalize(value:unknown){
  return String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
 }
-function kind(doc:any):"report"|"darf"|"fgts"|"dctf"|null{
+function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"dctf"|null{
  if(doc.mime_type!=="application/pdf")return null;
  const name=normalize(doc.file_name),path=normalize(doc.relative_path);
  if(/\b(RESCISAO|RESCISORIO|FERIAS|ADMISSAO|PARCELAMENTO|ATRASO|MULTA|CONSIGNADO)\b/.test(name))return null;
@@ -36,6 +36,13 @@ function kind(doc:any):"report"|"darf"|"fgts"|"dctf"|null{
  if(/\b(DARF|GPS)\b/.test(name)&&
    /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
  if(/\b(FGTS|GRF)\b/.test(name)&&!/\b(RELATORIO|EXTRATO|RESUMO|ANALITICO|RECIBO)\b/.test(name))return "fgts";
+ // Recibos salariais devem corresponder ao mês do documento, nunca somar o
+ // recibo de dezembro arquivado por engano na pasta de novembro.
+ if(doc.category==="FOLHA"&&/\b(RECIBO|HOLERITE|CONTRACHEQUE)\b/.test(name)&&
+   !/\b(13|FERIAS|RESCISAO|ADIANTAMENTO|PARCELA|PARC)\b/.test(name)){
+  const match=name.match(/\b(0?[1-9]|1[0-2])(20\d{2})\b/);
+  if(!match||(Number(match[1])===doc.month&&Number(match[2])===doc.year))return "receipt";
+ }
  if(doc.category==="FOLHA"&&/\b(FOLHA)\b/.test(name)&&
    /\b(RELATORIO|RESUMO|FECHAMENTO|TOTAL|FOLHA DE PAGAMENTO)\b/.test(name)&&
    !/\b(RECIBO|DARF|FGTS|DCTF|ESOCIAL)\b/.test(name))return "report";
@@ -139,7 +146,7 @@ Deno.serve(async(req:Request)=>{
    const all=await pageDocuments(companyId,[2025,2026],access.isAdmin);
    const eligible=new Set([...keys,...months.map(m=>String(m.year)+"-13")]);
    const manifest:any={};
-   for(const p of months)manifest[p.key]={report:[],darf:[],fgts:[],dctf:[],additional13:[]};
+   for(const p of months)manifest[p.key]={report:[],receipt:[],darf:[],fgts:[],dctf:[],additional13:[]};
    for(const doc of all){
     const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
     if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
@@ -169,7 +176,7 @@ Deno.serve(async(req:Request)=>{
    const rows=body.rows;
    if(!Array.isArray(rows)||!rows.length||rows.length>12)deny("Lote de extrações inválido.",400);
    const allowed=["vencimentosCents","baseFgtsCents","baseInssEmpCents","baseInssFuncCents",
-    "fgtsCalculadoCents","liquidoCents"];
+    "fgtsCalculadoCents","liquidoCents","receiptCount"];
    const safeTotals=(data:any,fields:string[])=>{
     if(!data||typeof data!=="object"||Array.isArray(data))return {};
     const result:Record<string,number|null>={};
@@ -194,6 +201,19 @@ Deno.serve(async(req:Request)=>{
     if(!statuses.includes(item.reportStatus)||!statuses.includes(item.fgtsStatus))
      deny("Status da leitura inválido.",400);
     const reportId=item.reportDocumentId||null,fgtsId=item.fgtsDocumentId||null;
+    const sourceKind=String(item.reportSourceKind||"NONE");
+    if(!["NONE","REPORT","RECEIPTS"].includes(sourceKind))
+     deny("Origem documental inválida.",400);
+    const sourceIds=item.reportSourceIds||[];
+    if(!Array.isArray(sourceIds)||sourceIds.length>40||
+      sourceIds.some((v:any)=>typeof v!=="string"||!/^[a-f0-9-]{36}$/i.test(v))||
+      new Set(sourceIds).size!==sourceIds.length)
+     deny("Fontes documentais inválidas.",400);
+    if(sourceKind==="RECEIPTS"&&(item.reportStatus!=="OK"||!reportId||
+      !sourceIds.includes(reportId)))deny("Recibos sem origem validada.",400);
+    if(sourceKind==="REPORT"&&reportId&&!sourceIds.includes(reportId))
+     deny("Resumo da folha sem origem validada.",400);
+    for(const id of sourceIds)ids.push(id);
     for(const id of [reportId,fgtsId]){
      if(id!==null&&(!/^[a-f0-9-]{36}$/i.test(String(id))))deny("Identificador de PDF inválido.",400);
      if(id)ids.push(id);
@@ -204,15 +224,24 @@ Deno.serve(async(req:Request)=>{
     const fgtsReason=String(item.fgtsReason||"").slice(0,500);
     normalized.push({company_id:companyId,year:y,month:m,report_document_id:reportId,
      report_status:item.reportStatus,report_totals:safeTotals(item.reportTotals,allowed),
-     report_reason:reportReason,fgts_document_id:fgtsId,fgts_status:item.fgtsStatus,
+     report_reason:reportReason,report_source_kind:sourceKind,report_sources:sourceIds.map((id:string)=>({id})),
+     fgts_document_id:fgtsId,fgts_status:item.fgtsStatus,
      fgts_totals:safeTotals(item.fgtsTotals,["fgtsGuiaCents"]),
-     fgts_reason:fgtsReason,extractor_version:1,updated_by:user.id,updated_at:new Date().toISOString()});
+     fgts_reason:fgtsReason,extractor_version:2,updated_by:user.id,updated_at:new Date().toISOString()});
    }
    const unique=[...new Set(ids)];
    const documents=unique.length?checked(await db.from("gav_documents")
     .select("id,company_id,year,month,mime_type,review_status,published_at,drive_modified_at")
     .eq("company_id",companyId).in("id",unique)):[];
    for(const row of normalized){
+    row.report_sources=row.report_sources.map((source:any)=>{
+     const doc=documents.find((d:any)=>d.id===source.id);
+     if(!doc||doc.year!==row.year||doc.month!==row.month||
+       doc.mime_type!=="application/pdf"||
+       (!access.isAdmin&&(doc.review_status!=="APROVADO"||!doc.published_at)))
+      deny("Origem documental fora da competência ou não autorizada.",403);
+     return {id:source.id,modifiedAt:doc.drive_modified_at||null};
+    });
     for(const which of ["report","fgts"]){
      const id=row[which+"_document_id"];
      if(!id){row[which+"_modified_at"]=null;continue;}
