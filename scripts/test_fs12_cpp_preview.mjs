@@ -82,8 +82,14 @@ const total=table.match(/<tr class="fs12-total">[\s\S]*?<\/tr>/)?.[0];
 assert.equal((total?.match(/<td\b/g)||[]).length,13,"Total alinhado aos cabeçalhos");
 const compact=ui.match(/min-width:(\d+)px;table-layout:fixed/)?.[1];
 assert.ok(compact&&Number(compact)<=1300,"Diminuir a rolagem horizontal");
-assert.ok(ui.includes("td:first-child{text-align:left;width:90px"),
- "Diminuir espaço entre Competência e Vencimentos");
+assert.ok(ui.includes("td:first-child{text-align:left;width:74px"),
+ "Coluna Competência deve ficar compacta");
+assert.ok(total?.includes("<span>TOTAL</span><span>12 MESES</span>"),
+ "Total dos 12 meses deve aparecer em duas linhas, TOTAL / 12 MESES");
+assert.ok(ui.includes("tr.fs12-total td{")&&ui.includes("border-left:1px solid #b0c3cf"),
+ "Linha total deve ter divisórias verticais por coluna");
+assert.ok(ui.includes("tr.fs12-total td:nth-child(10)")&&ui.includes("border-left:2px solid #55758b"),
+ "Grupos de colunas devem ter separadores reforçados");
 // A exportação CSV também precisa ter o MESMO número de colunas.
 let blobExport=null,csvClick=null;
 const prevDocument=globalThis.document;
