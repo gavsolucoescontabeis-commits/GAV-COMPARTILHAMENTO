@@ -41,7 +41,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  function addStyles(){
   if(document.getElementById("gav-fs12-auto-style"))return;
   const el=document.createElement("style");el.id="gav-fs12-auto-style";
-  el.textContent=".gav-fs12{max-width:1510px}.gav-fs12 .fs12-warning{border:1px solid #e1c491;background:#fff9ee;color:#765923;border-radius:9px;padding:13px;margin:12px 0;font-size:12px;line-height:1.5}.gav-fs12 .fs12-note{font-size:12px;color:#546775;line-height:1.6;margin:8px 0}.gav-fs12 .fs12-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.gav-fs12 .fs12-filters label{display:flex;flex-direction:column;gap:5px;min-width:185px;font-size:12px;font-weight:700;color:#546775}.gav-fs12 .fs12-filters select{border:1px solid #d4dee1;border-radius:8px;padding:9px;background:#fff;color:#253542;max-width:450px}.gav-fs12 .fs12-workspace{border:1px solid #d4dee1;background:white;border-radius:12px;margin-top:16px;padding:16px}.gav-fs12 .fs12-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.gav-fs12 .fs12-card{border:1px solid #e4ebed;border-radius:9px;padding:12px}.gav-fs12 .fs12-card span{display:block;font-size:11px;color:#546775}.gav-fs12 .fs12-card strong{display:block;font-size:19px;margin-top:5px;color:#203b56}.gav-fs12 .fs12-table{overflow-x:auto;max-width:100%}.gav-fs12 table{border-collapse:collapse;width:100%;min-width:1870px;font-size:12px}.gav-fs12 th{background:#203b56;color:white;padding:11px 8px;text-align:right;white-space:normal}.gav-fs12 td{text-align:right;padding:12px 8px;border-bottom:1px solid #e6ebed;white-space:nowrap;font-variant-numeric:tabular-nums}.gav-fs12 th:first-child,.gav-fs12 td:first-child{text-align:left}.gav-fs12 tbody tr:nth-child(even){background:#f7f9f9}.gav-fs12 tr.fs12-total{background:#eaf0f2;font-weight:800}.gav-fs12 .fs12-state{font-size:11px;font-weight:700}.gav-fs12 .fs12-state.ok{color:#1d714b}.gav-fs12 .fs12-state.pending{color:#8b692e}.gav-fs12 .fs12-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.gav-fs12 .fs12-subtitle{font-weight:750;color:#253542;margin:6px 0 12px}.gav-fs12 .fs12-diff{color:#8f4e2d;font-weight:800}.gav-fs12 .fs12-aux{font-size:11px;color:#546775;margin-top:15px}.gav-fs12 progress{width:100%;height:11px;accent-color:#244b66}.gav-fs12 button:disabled{opacity:.55;cursor:wait}@media(max-width:750px){.gav-fs12 .fs12-cards{grid-template-columns:1fr}.gav-fs12 .fs12-filters label{width:100%}.gav-fs12 .fs12-filters select{max-width:100%}}";
+  el.textContent=".gav-fs12{max-width:1510px}.gav-fs12 .fs12-warning{border:1px solid #e1c491;background:#fff9ee;color:#765923;border-radius:9px;padding:13px;margin:12px 0;font-size:12px;line-height:1.5}.gav-fs12 .fs12-note{font-size:12px;color:#546775;line-height:1.6;margin:8px 0}.gav-fs12 .fs12-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.gav-fs12 .fs12-filters label{display:flex;flex-direction:column;gap:5px;min-width:185px;font-size:12px;font-weight:700;color:#546775}.gav-fs12 .fs12-filters select{border:1px solid #d4dee1;border-radius:8px;padding:9px;background:#fff;color:#253542;max-width:450px}.gav-fs12 .fs12-workspace{border:1px solid #d4dee1;background:white;border-radius:12px;margin-top:16px;padding:16px}.gav-fs12 .fs12-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.gav-fs12 .fs12-card{border:1px solid #e4ebed;border-radius:9px;padding:12px}.gav-fs12 .fs12-card span{display:block;font-size:11px;color:#546775}.gav-fs12 .fs12-card strong{display:block;font-size:19px;margin-top:5px;color:#203b56}.gav-fs12 .fs12-table{overflow-x:auto;max-width:100%}.gav-fs12 table{border-collapse:collapse;width:100%;min-width:1250px;table-layout:fixed;font-size:11px}.gav-fs12 th{background:#203b56;color:white;padding:8px 4px;text-align:right;white-space:normal;line-height:1.3;overflow-wrap:break-word}.gav-fs12 td{text-align:right;padding:8px 4px;border-bottom:1px solid #e6ebed;white-space:nowrap;font-variant-numeric:tabular-nums}.gav-fs12 th:first-child,.gav-fs12 td:first-child{text-align:left;width:90px;min-width:90px}.gav-fs12 .fs12-total td:first-child{white-space:normal}.gav-fs12 tbody tr:nth-child(even){background:#f7f9f9}.gav-fs12 tr.fs12-total{background:#eaf0f2;font-weight:800}.gav-fs12 .fs12-state{font-size:11px;font-weight:700}.gav-fs12 .fs12-state.ok{color:#1d714b}.gav-fs12 .fs12-state.pending{color:#8b692e}.gav-fs12 .fs12-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.gav-fs12 .fs12-subtitle{font-weight:750;color:#253542;margin:6px 0 12px}.gav-fs12 .fs12-diff{color:#8f4e2d;font-weight:800}.gav-fs12 .fs12-aux{font-size:11px;color:#546775;margin-top:15px}.gav-fs12 progress{width:100%;height:11px;accent-color:#244b66}.gav-fs12 button:disabled{opacity:.55;cursor:wait}@media(max-width:750px){.gav-fs12 .fs12-cards{grid-template-columns:1fr}.gav-fs12 .fs12-filters label{width:100%}.gav-fs12 .fs12-filters select{max-width:100%}}";
   document.head.appendChild(el);
  }
  async function overviewLoad(){
@@ -122,35 +122,30 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<div class="fs12-card"><span>Guias FGTS com total extraído</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     ''+
     '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th><th>Base FGTS</th>'+
-    '<th>Base INSS empresa</th><th>INSS (base dos recibos)</th><th>FGTS calculado</th><th>FGTS mensal na guia</th><th>FGTS 13º na guia</th><th>FGTS total na guia</th>'+
-    '<th>CPP empresa (1138)</th><th>RAT (1646)</th><th>CPP 13º incluída</th><th>CPP total</th><th>Conferência FGTS</th></tr></thead><tbody>';
+    '<th>Base INSS empresa</th><th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
+    '<th>CPP empresa</th><th>RAT</th><th>CPP 13º</th><th>CPP total</th></tr></thead><tbody>';
    for(const m of months){
-    const v=candidates(m),st=status(m),bad=st==="Conferir FGTS mensal";
+    const v=candidates(m);
     html+='<tr><td><strong>'+comp(m)+'</strong></td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
-     '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual documental")+
-     '">'+(m.month===12?money(v.v13):"—")+'</td>'+
+     '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
+      '">'+(m.month===12?money(v.v13):"—")+'</td>'+
      '<td>'+money(v.vDoc)+'</td>'+
-     '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td><td>'+money(v.binssFunc)+'</td>'+
-     '<td>'+money(v.fgtsCalc)+'</td><td class="'+(bad?'fs12-diff':'')+'">'+money(v.fgtsMensal)+'</td>'+
-     '<td>'+money(v.fgts13)+'</td><td>'+money(v.fgtsGuide)+'</td>'+
+     '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td>'+
+     '<td>'+money(v.fgtsMensal)+'</td><td>'+money(v.fgts13)+'</td><td>'+money(v.fgtsGuide)+'</td>'+
      '<td title="'+esc([m.extraction?.cpp_darf_reason,m.extraction?.cpp_13_reason].filter(Boolean).join(" | "))+
       '">'+money(v.cppEmployer)+'</td>'+
-     '<td title="RAT ajustado/GILRAT código 1646, sem presumir alíquota ou FAP">'+money(v.cppRat)+'</td>'+
-     '<td title="Parcela do DARF anual do 13º, já incluída nas colunas CPP e RAT; não somar novamente">'+
-       (m.month===12?money(v.cpp13):"—")+'</td>'+
-     '<td title="Soma dos códigos 1138 e 1646 apurados (e 13º em dezembro). Não comprova pagamento.">'+money(v.cppTotal)+'</td>'+
-     '<td title="'+esc([m.extraction?.report_reason,m.extraction?.fgts_reason,
-     m.extraction?.fgts_detail_status==="VERIFIED"?"Composição da guia documentada":""].filter(Boolean).join(" | "))+
-     '" class="fs12-state '+(["Valores extraídos","FGTS mensal conferido","Mensal + 13º conferidos"].includes(st)?'ok':'pending')+'">'+esc(st)+'</td></tr>';
+     '<td title="RAT ajustado — código 1646">'+money(v.cppRat)+'</td>'+
+     '<td title="CPP de 13º já incluída no total">'+(m.month===12?money(v.cpp13):"—")+'</td>'+
+     '<td>'+money(v.cppTotal)+'</td></tr>';
    }
    html+='<tr class="fs12-total"><td>TOTAL DOS 12 MESES</td>';
-   for(const key of ["v","v13","vDoc","bfg","binss","binssFunc","fgtsCalc","fgtsMensal","fgts13","fgtsGuide",
+   for(const key of ["v","v13","vDoc","bfg","binss","fgtsMensal","fgts13","fgtsGuide",
     "cppEmployer","cppRat","cpp13","cppTotal"]){
     const a=aggregate(key);html+='<td title="'+a.count+'/12 competências com valor extraído">'+
      (a.count?money(a.sum):"—")+(a.count<12?' <small>('+a.count+'/12)</small>':'')+'</td>';
    }
-   html+='<td>—</td></tr></tbody></table></div></section>';
+   html+='</tr></tbody></table></div></section>';
   }
   html+='</div>';
   return html;
@@ -447,23 +442,20 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   if(!detail)return;
   const header=["Competência","Vencimentos mensais (R$)","13º integral dezembro (R$)",
    "Total vencimentos + 13º (R$)","Base FGTS (R$)","Base INSS empresa (R$)",
-   "Base INSS recibos (R$)","FGTS calculado (R$)","FGTS mensal na guia (R$)",
-   "FGTS 13º na guia (R$)","FGTS total na guia (R$)","CPP empresa 1138 (R$)",
-   "RAT 1646 (R$)","CPP do 13º incluída (R$)","CPP total apurada (R$)",
-   "Conferência FGTS"];
+   "FGTS mensal (R$)","FGTS 13º (R$)","FGTS total (R$)","CPP empresa (R$)",
+   "RAT (R$)","CPP 13º (R$)","CPP total (R$)"];
   const rows=[header];
   for(const m of monthly()){
    const v=candidates(m);
    rows.push([String(m.month).padStart(2,"0")+"/"+m.year,csvNumber(v.v),csvNumber(v.v13),
-    csvNumber(v.vDoc),csvNumber(v.bfg),csvNumber(v.binss),csvNumber(v.binssFunc),
-    csvNumber(v.fgtsCalc),csvNumber(v.fgtsMensal),csvNumber(v.fgts13),csvNumber(v.fgtsGuide),
-    csvNumber(v.cppEmployer),csvNumber(v.cppRat),csvNumber(v.cpp13),csvNumber(v.cppTotal),
-    status(m)]);
+    csvNumber(v.vDoc),csvNumber(v.bfg),csvNumber(v.binss),
+    csvNumber(v.fgtsMensal),csvNumber(v.fgts13),csvNumber(v.fgtsGuide),
+    csvNumber(v.cppEmployer),csvNumber(v.cppRat),csvNumber(v.cpp13),csvNumber(v.cppTotal)]);
   }
-  rows.push(["TOTAL DOS 12 MESES",...["v","v13","vDoc","bfg","binss","binssFunc",
-   "fgtsCalc","fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(k=>{
+  rows.push(["TOTAL DOS 12 MESES",...["v","v13","vDoc","bfg","binss",
+   "fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(k=>{
     const x=aggregate(k);return x.count===12?csvNumber(x.sum):"INCOMPLETO "+x.count+"/12";
-   }),""]);
+   })]);
   const csv="\uFEFF"+rows.map(row=>row.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download="GAV_FS12_Extracao_"+pa+"_"+(company()?.cnpj||"empresa")+".csv";
