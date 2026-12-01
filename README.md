@@ -367,3 +367,13 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - `extractor_version=6` permite reprocessamento automático dos dados gravados com o parser antigo. DARF mensal e DARF anual do 13º são lidos separadamente; o anual entra na composição de dezembro, sem duplicar valores.
 - Interface compacta: removido o banner "não PGDAS-D definitivo", a legenda extensa "Fontes", avisos de documentos auxiliares e rodapé repetitivo, bem como a coluna "FS12 final" que estava sempre vazia. Mantida a situação de leitura e os controles de reprocessamento.
 - Exportação CSV alinhada às colunas reais da tabela; testes de regressão com DARF de código e valores em linhas separadas e composição em dezembro.
+
+## v0.13.46 — FS12: tabela compacta, foco nos valores do levantamento (01/12/2026)
+
+- Reduzida a tabela de 16 para **13 colunas**, removendo **Conferência FGTS**, **INSS (base dos recibos)** e **FGTS calculado**.
+- Mantidos **Competência**, **Vencimentos mensais**, **13º integral**, **Total de vencimentos + 13º**, **Base FGTS**, **Base INSS empresa**, **FGTS mensal**, **FGTS 13º**, **FGTS total**, **CPP empresa**, **RAT**, **CPP 13º** e **CPP total**.
+- Os três valores FGTS exibidos provêm do levantamento documental da guia: mensal e 13º do detalhamento quando verificados; FGTS total da guia.
+- Largura mínima do quadro reduzida de 1.870 px para **1.250 px**, com tabela compacta, primeira coluna de 90 px, células menores, alinhamento mantido e rolagem horizontal somente quando necessário.
+- Exportação CSV espelha os mesmos 13 campos (cabeçalho, competências e total), sem colunas antigas.
+- **Sem alterações** na extração, nos cálculos, nos acessos ou na persistência da FS12. Reprocessamento não é necessário para aplicar o novo layout.
+- Testes automatizados validam 13 cabeçalhos, 13 campos por linha e no CSV, exemplos de CPP mensal/13º e redução do espaço horizontal.
