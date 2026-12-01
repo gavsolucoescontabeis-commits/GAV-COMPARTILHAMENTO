@@ -556,3 +556,28 @@
   width:1160px;min-width:1160px;
  }
 }
+
+
+/* v0.13.40 — Gerenciamento de logins por escritório. */
+.gav-office-access{max-width:1200px;margin:0 auto}
+.gav-office-access .gav-access-note{
+ background:#fff8e9;border:1px solid #e6d6b6;border-radius:10px;
+ padding:13px 15px;font-size:12px;line-height:1.6;color:#5e532f
+}
+.gav-office-access .gav-access-form{
+ display:grid;grid-template-columns: minmax(190px,1fr) minmax(220px,2fr);gap:12px
+}
+.gav-office-access .gav-access-form label{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:800;color:#364655}
+.gav-office-access .gav-access-checks{display:flex;align-items:center;gap:17px;flex-wrap:wrap;margin:13px 0;font-size:12px;color:#4b5964;font-weight:700}
+.gav-office-access .gav-access-checks label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.gav-office-access .gav-access-checks input{width:17px;height:17px;accent-color:#244b66}
+.gav-office-access .gav-access-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.gav-office-access .gav-access-credential{background:#f0f8f2;border:1px solid #8ac09c;border-radius:10px;padding:16px;margin:15px 0}
+.gav-office-access .gav-access-credential code{user-select:all;overflow-wrap:anywhere;font-weight:800;font-size:14px}
+.gav-office-access .gav-access-error{padding:13px;margin:13px 0;border:1px solid #e0a39e;background:#fff2f0;color:#8d312c;border-radius:9px}
+.gav-office-access .gav-access-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.gav-office-access .gav-access-user{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #e1e8ec;padding:13px 0;flex-wrap:wrap}
+.gav-office-access .gav-access-details{min-width:220px;overflow-wrap:anywhere}
+.gav-office-access .gav-access-details strong{display:block;font-size:14px}
+.gav-office-access .gav-access-details small{display:block;margin-top:5px;color:#63727c;font-size:11px}
+@media(max-width:620px){.gav-office-access .gav-access-form{grid-template-columns:1fr}}
