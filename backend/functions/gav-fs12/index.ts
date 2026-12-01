@@ -53,7 +53,15 @@ async function authorized(req:Request){
  if(owner){
   const admin=checked(await db.from("gav_admin_users").select("user_id")
    .eq("user_id",user.id).eq("active",true).maybeSingle());
-  if(admin)return {user,isAdmin:true,officeId:null};
+  if(admin)return {user,isAdmin:true,officeId:null,companyIds:[] as string[]};
+ }
+ if(user.app_metadata?.gav_account_kind==="client"&&
+    user.app_metadata?.gav_password_change_required!==true){
+  const memberships=checked(await db.from("gav_memberships")
+   .select("company_id,password_change_required").eq("user_id",user.id)
+   .eq("active",true).eq("fs12_enabled",true));
+  const eligible=memberships.filter((m:any)=>!m.password_change_required).map((m:any)=>String(m.company_id));
+  if(eligible.length)return {user,isAdmin:false,officeId:null,companyIds:eligible};
  }
  const grant=checked(await db.from("gav_office_users")
   .select("office_id,can_documents,can_fs12,password_change_required")
@@ -62,7 +70,7 @@ async function authorized(req:Request){
   !grant.can_documents||!grant.can_fs12||grant.password_change_required||
   user.app_metadata?.gav_password_change_required===true)
   deny("Acesso à FS12 não autorizado para este usuário.",403);
- return {user,isAdmin:false,officeId:String(grant.office_id)};
+ return {user,isAdmin:false,officeId:String(grant.office_id),companyIds:[] as string[]};
 }
 async function pageDocuments(companyId:string,years:number[],isAdmin:boolean){
  const docs:any[]=[];
@@ -105,7 +113,8 @@ Deno.serve(async(req:Request)=>{
    .select("id,office_id,code,cnpj,legal_name,is_active").eq("is_active",true).order("legal_name"));
   if(action==="overview"){
    const officeId=access.isAdmin?String(body.officeId||""):String(access.officeId);
-   const scoped=companies.filter((c:any)=>!officeId||c.office_id===officeId);
+   const scoped=companies.filter((c:any)=>access.isAdmin?(!officeId||c.office_id===officeId):
+     access.officeId?c.office_id===access.officeId:access.companyIds.includes(c.id));
    if(officeId&&!checked(await db.from("gav_offices").select("id").eq("id",officeId).maybeSingle()))
     deny("Escritório inválido.",404);
    if(!scoped.length)return reply({pa,months,companies:[]});
@@ -123,8 +132,9 @@ Deno.serve(async(req:Request)=>{
   const companyId=String(body.companyId||"");
   const company=companies.find((c:any)=>c.id===companyId);
   if(!company)deny("Empresa não cadastrada ou inativa.",404);
-  if(!access.isAdmin&&company.office_id!==access.officeId)
-   deny("Empresa fora do escritório autorizado.",403);
+  if(!access.isAdmin&&!(access.officeId?company.office_id===access.officeId:
+    access.companyIds.includes(company.id)))
+   deny("Empresa fora do escopo autorizado.",403);
   if(action==="company"){
    const all=await pageDocuments(companyId,[2025,2026],access.isAdmin);
    const eligible=new Set([...keys,...months.map(m=>String(m.year)+"-13")]);
