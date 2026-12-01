@@ -100,7 +100,7 @@ function createExperience({invoke,esc,refresh,notify,context}){
 
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.76.1";
 import {pushCard,pushInit,pushToggle,pushLogout} from "./portal-push.js?v=0.13.17";
-import {buildProcessingPage} from "./portal-processing.js?v=0.13.33";
+import {buildProcessingPage} from "./portal-processing.js?v=0.13.39";
 import {createFs12} from "./fs12.js?v=0.13.37";
 /* Experiência agora integrada ao próprio portal: carregamento independente. */
 const ROOT="https://kiunegfjbfhvvlkxqvos.supabase.co";
