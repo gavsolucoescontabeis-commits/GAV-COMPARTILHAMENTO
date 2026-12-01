@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,groupPdfTextItems} from "./fs12-extract.js?v=0.13.43";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,groupPdfTextItems} from "./fs12-extract.js?v=0.13.44";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
@@ -68,13 +68,27 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  const selectOptions=(arr,key,label,selected)=>arr.map(x=>'<option value="'+esc(x[key])+'" '+(String(x[key])===String(selected)?'selected':'')+'>'+esc(label(x))+'</option>').join("");
  const candidates=(m)=>{
-  const ex=m.extraction||{};
-  return {v:ex.report_totals?.vencimentosCents??null,bfg:ex.report_totals?.baseFgtsCents??null,
-   binss:ex.report_totals?.baseInssEmpCents??null,binssFunc:ex.report_totals?.baseInssFuncCents??null,
+  const ex=m.extraction||{},december=m.month===12;
+  const monthlySalary=ex.report_totals?.vencimentosCents??null;
+  const annualSalary=december?(ex.decimo13_status==="OK"?
+   ex.decimo13_totals?.decimo13BrutoCents??null:null):0;
+  const monthlyCpp=ex.cpp_darf_status==="OK"?ex.cpp_darf_totals:null;
+  const annualCpp=december?(ex.cpp_13_status==="OK"?ex.cpp_13_totals:null):{
+   cppEmpresaCents:0,cppRatCents:0,cppTotalCents:0};
+  const sum=(field)=>monthlyCpp?.[field]!==null&&monthlyCpp?.[field]!==undefined&&
+    annualCpp?.[field]!==null&&annualCpp?.[field]!==undefined?
+    monthlyCpp[field]+annualCpp[field]:null;
+  return {v:monthlySalary,v13:annualSalary,
+   vDoc:monthlySalary!==null&&annualSalary!==null?monthlySalary+annualSalary:null,
+   bfg:ex.report_totals?.baseFgtsCents??null,
+   binss:ex.report_totals?.baseInssEmpCents??null,
+   binssFunc:ex.report_totals?.baseInssFuncCents??null,
    fgtsCalc:ex.report_totals?.fgtsCalculadoCents??null,
    fgtsGuide:ex.fgts_totals?.fgtsGuiaCents??null,
    fgtsMensal:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgtsMensalGuiaCents??null:null,
-   fgts13:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgts13GuiaCents??null:null};
+   fgts13:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgts13GuiaCents??null:null,
+   cppEmployer:sum("cppEmpresaCents"),cppRat:sum("cppRatCents"),cppTotal:sum("cppTotalCents"),
+   cpp13:december?annualCpp?.cppTotalCents??null:0};
  };
  function aggregate(key){
   const present=monthly().map(m=>candidates(m)[key]).filter(v=>v!==null);
@@ -85,8 +99,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   addStyles();
   const c=company(),months=monthly(),pop=progress;
   let html='<div class="gav-fs12"><div class="page-head"><div><div class="eyebrow">GAV · LEVANTAMENTO ADMINISTRATIVO</div>'+
-   '<h1>FS12 — últimos 12 meses</h1><p>Extração automática dos relatórios e guias do Google Drive, por empresa e competência.</p></div></div>'+
-   '<div class="fs12-warning"><strong>Critérios fiscais pendentes:</strong> este quadro apresenta números extraídos dos documentos. O advogado tributarista ainda confirmará quais rubricas entram na FS12, como tratar CPP, 13º, remunerações pagas e recolhimentos. <strong>Não usar como valor final do PGDAS-D.</strong> Nenhuma guia emitida comprova pagamento.</div>'+
+   '<h1>FS12 — últimos 12 meses</h1><p>Folha mensal, 13º integral de dezembro e CPP apurada por código do DARF, sem presumir pagamento.</p></div></div>'+
+   '<div class="fs12-warning"><strong>Levantamento documental, não PGDAS-D definitivo:</strong> o 13º integral da folha anual é mostrado em dezembro, sem somar novamente o adiantamento de novembro. A CPP apurada separa <strong>empresa (1138)</strong>, <strong>RAT ajustado (1646)</strong> e total; o INSS do empregado e terceiros ficam fora. As guias emitidas <strong>não comprovam recolhimento</strong>. O critério fiscal de pagamento e a CPP dentro do DAS ainda precisam de validação.</div>'+
    '<div class="fs12-filters"><label>Apuração PGDAS-D<select id="fs12-pa"><option value="2026-11" '+(pa==="2026-11"?'selected':'')+'>Novembro/2026 (11/2025–10/2026)</option>'+
    '<option value="2026-12" '+(pa==="2026-12"?'selected':'')+'>Dezembro/2026 (12/2025–11/2026)</option></select></label>'+
    '<label>Escritório<select id="fs12-office"><option value="">Todos os escritórios</option>'+
@@ -108,27 +122,37 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<div class="fs12-card"><span>Folhas com total extraído</span><strong>'+reportOk+'/'+totalMonths+'</strong></div>'+
     '<div class="fs12-card"><span>Guias FGTS com total extraído</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     '<p class="fs12-note">Os valores abaixo são lidos em lote e mantidos para consultas futuras. Não é necessário abrir PDF por PDF.</p>'+
-    '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos da folha</th><th>Base FGTS</th>'+
-    '<th>Base INSS empresa</th><th>INSS (base dos recibos)</th><th>FGTS calculado</th><th>FGTS mensal na guia</th><th>FGTS 13º na guia</th><th>FGTS total na guia</th><th>CPP</th><th>FS12 final</th><th>Conferência</th></tr></thead><tbody>';
+    '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total documental mensal + 13º</th><th>Base FGTS</th>'+
+    '<th>Base INSS empresa</th><th>INSS (base dos recibos)</th><th>FGTS calculado</th><th>FGTS mensal na guia</th><th>FGTS 13º na guia</th><th>FGTS total na guia</th>'+
+    '<th>CPP empresa (1138)</th><th>RAT (1646)</th><th>CPP 13º incluída</th><th>Total CPP apurada</th><th>FS12 final</th><th>Conferência</th></tr></thead><tbody>';
    for(const m of months){
     const v=candidates(m),st=status(m),bad=st==="Conferir FGTS mensal";
     html+='<tr><td><strong>'+comp(m)+'</strong></td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
+     '<td title="13º integral lançado somente em dezembro; não inclui novamente a primeira parcela">'+
+       (m.month===12?money(v.v13):"—")+'</td>'+
+     '<td>'+money(v.vDoc)+'</td>'+
      '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td><td>'+money(v.binssFunc)+'</td>'+
      '<td>'+money(v.fgtsCalc)+'</td><td class="'+(bad?'fs12-diff':'')+'">'+money(v.fgtsMensal)+'</td>'+
      '<td>'+money(v.fgts13)+'</td><td>'+money(v.fgtsGuide)+'</td>'+
-     '<td title="Critério legal a definir">A definir</td><td title="Aguardando a confirmação das rubricas e dos encargos">—</td>'+
+     '<td title="Parte empresa apurada; mensal + competência 13 em dezembro">'+money(v.cppEmployer)+'</td>'+
+     '<td title="RAT/GILRAT ajustado com FAP, código 1646 no DARF; mensal + 13º em dezembro">'+money(v.cppRat)+'</td>'+
+     '<td title="Parcela do DARF anual do 13º, já incluída nas colunas CPP e RAT; não somar novamente">'+
+       (m.month===12?money(v.cpp13):"—")+'</td>'+
+     '<td title="Soma dos códigos 1138 e 1646 apurados (e 13º em dezembro). Não comprova pagamento.">'+money(v.cppTotal)+'</td>'+
+     '<td title="Aguardando confirmação do critério fiscal da FS12">—</td>'+
      '<td title="'+esc([m.extraction?.report_reason,m.extraction?.fgts_reason,
      m.extraction?.fgts_detail_status==="VERIFIED"?"Composição da guia documentada":""].filter(Boolean).join(" | "))+
      '" class="fs12-state '+(["Valores extraídos","FGTS mensal conferido","Mensal + 13º conferidos"].includes(st)?'ok':'pending')+'">'+esc(st)+'</td></tr>';
    }
    html+='<tr class="fs12-total"><td>TOTAL DOS 12 MESES</td>';
-   for(const key of ["v","bfg","binss","binssFunc","fgtsCalc","fgtsMensal","fgts13","fgtsGuide"]){
+   for(const key of ["v","v13","vDoc","bfg","binss","binssFunc","fgtsCalc","fgtsMensal","fgts13","fgtsGuide",
+    "cppEmployer","cppRat","cpp13","cppTotal"]){
     const a=aggregate(key);html+='<td title="'+a.count+'/12 competências com valor extraído">'+
      (a.count?money(a.sum):"—")+(a.count<12?' <small>('+a.count+'/12)</small>':'')+'</td>';
    }
-   html+='<td>A definir</td><td>—</td><td>Levantamento preliminar</td></tr></tbody></table></div>'+
-    '<p class="fs12-note"><strong>Fontes:</strong> resumo da folha quando disponível; sem resumo, recibos salariais com identificação única, sem duplicar as vias. A base INSS dos recibos é do trabalhador, NÃO a base patronal. Vencimentos, bases e guia não comprovam pagamento nem substituem a validação de férias, pró-labore e 13º; a guia FGTS exibe valor emitido, não pagamento.</p>';
+   html+='<td>—</td><td>Levantamento preliminar</td></tr></tbody></table></div>'+
+    '<p class="fs12-note"><strong>Fontes:</strong> resumo da folha e recibos; em dezembro, folha anual da segunda parcela do 13º (vencimentos brutos, sem somar o adiantamento como remuneração adicional). CPP e RAT: principal dos DARFs previdenciários pelos códigos 1138 e 1646, inclusive DARF anual do 13º. A coluna CPP 13º já está incluída no total, não deve ser somada de novo. <strong>Terceiros e INSS do segurado estão excluídos.</strong> Se não houver os dois códigos comprovados, o total fica em branco. Estes são valores documentais apurados, não pagos nem homologados para PGDAS-D.</p>';
    const aux=months.filter(m=>m.documents?.additional13?.length).map(m=>comp(m)+' ('+m.documents.additional13.length+' arquivo(s) do 13º)');
    if(aux.length)html+='<p class="fs12-aux"><strong>Documentos auxiliares do 13º localizados:</strong> '+esc(aux.join("; "))+' — leitura tributária pendente.</p>';
    html+='</section>';
