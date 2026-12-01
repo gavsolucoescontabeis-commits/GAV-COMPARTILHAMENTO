@@ -53,6 +53,10 @@ assert.ok(december.includes("52,50"),"CPP anual de 13º identificada como parte 
 assert.ok(december.includes("262,50"),"Total CPP empresa+RAT, incluindo 13º uma única vez");
 assert.ok(november.includes("210,00"),"Novembro não deve receber CPP da folha anual do 13º");
 assert.ok(!november.includes("262,50"),"Anual não pode contaminar novembro");
-assert.ok(html.includes("Terceiros e INSS do segurado estão excluídos"),
- "CPP jamais inclui descontos do trabalhador ou de terceiros");
+assert.ok(!html.includes("Levantamento documental, não PGDAS-D definitivo"),
+ "Não mostrar aviso fiscal repetitivo");
+assert.ok(!html.includes("<strong>Fontes:</strong>"),
+ "Não mostrar rodapé explicativo de fontes");
+assert.ok(!html.includes("<th>FS12 final</th>"),
+ "Remover coluna final sem valores");
 console.log("FS12: prévia anual 13º e CPP/RAT por mês sem dupla contagem — OK.");
