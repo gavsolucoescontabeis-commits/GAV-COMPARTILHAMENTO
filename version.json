@@ -1,5 +1,5 @@
 {
-  "version": "0.13.42",
+  "version": "0.13.43",
   "release": "2026-12-01",
-  "notes": "FS12: conferência de FGTS mensal (código 11) e 13º (código 12) no detalhamento da guia, sem falso alerta por diferença entre mensal e total. Parcelas discriminadas em colunas separadas; composição sem detalhes fica pendente."
+  "notes": "Corrigida a leitura de páginas giradas (90°) dos relatórios FGTS Digital. Reprocessamento automático dos detalhamentos; identificação de FGTS mensal e 13º em guia única, sem falso alerta."
 }
