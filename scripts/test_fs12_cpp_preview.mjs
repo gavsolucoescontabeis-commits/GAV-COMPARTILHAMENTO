@@ -5,8 +5,10 @@ import {readFileSync} from "node:fs";
 const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
 const extract=read("fs12-extract.js");
 const url="data:text/javascript;charset=utf-8,"+encodeURIComponent(extract);
+const formula="data:text/javascript;charset=utf-8,"+encodeURIComponent(read("fs12-formula.js"));
 const ui=read("fs12.js").replace(/from "\.\/fs12-extract\.js\?v=[^"]+";/,
- 'from "'+url+'";');
+ 'from "'+url+'";').replace(/from "\.\/fs12-formula\.js\?v=[^"]+";/,
+ 'from "'+formula+'";');
 const {createFs12}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(ui));
 globalThis.document={getElementById:()=>true};
 const months=[];
@@ -66,20 +68,24 @@ assert.ok(!html.includes("<th>FS12 final</th>"),
 const table=html.match(/<table>[\s\S]*?<\/table>/)?.[0];
 assert.ok(table,"Tabela de 12 competências renderizada");
 const thead=table.match(/<thead>[\s\S]*?<\/thead>/)?.[0]||"";
-assert.equal((thead.match(/<th>/g)||[]).length,13,"Tabela deve ter 13 colunas");
+assert.equal((thead.match(/<th>/g)||[]).length,14,"Tabela deve ter 14 colunas");
 for(const heading of ["Competência","Vencimentos mensais","13º integral (dez.)",
  "Total vencimentos + 13º","Base FGTS","Base INSS empresa",
- "FGTS mensal","FGTS 13º","FGTS total","CPP empresa","RAT","CPP 13º","CPP total"]){
+ "FGTS mensal","FGTS 13º","FGTS total","CPP empresa","RAT","CPP 13º","CPP total",
+ "Total PGDAS-D"]){
  assert.ok(thead.includes("<th>"+heading+"</th>"),"Coluna exigida: "+heading);
 }
 for(const removed of ["INSS (base dos recibos)","FGTS calculado",
  "Conferência FGTS","FS12 final","FGTS mensal na guia"]){
  assert.ok(!thead.includes(removed),"Coluna removida da tabela: "+removed);
 }
-assert.equal((november.match(/<td\b/g)||[]).length,13,"Novembro alinhado aos cabeçalhos");
-assert.equal((december.match(/<td\b/g)||[]).length,13,"Dezembro alinhado aos cabeçalhos");
+assert.equal((november.match(/<td\b/g)||[]).length,14,"Novembro alinhado aos cabeçalhos");
+assert.equal((december.match(/<td\b/g)||[]).length,14,"Dezembro alinhado aos cabeçalhos");
 const total=table.match(/<tr class="fs12-total">[\s\S]*?<\/tr>/)?.[0];
-assert.equal((total?.match(/<td\b/g)||[]).length,13,"Total alinhado aos cabeçalhos");
+assert.equal((total?.match(/<td\b/g)||[]).length,14,"Total alinhado aos cabeçalhos");
+assert.ok(november.includes("1.290,00"),"PGDAS padrão: 1000 + 80 FGTS + 210 CPP");
+assert.ok(december.includes("1.592,50"),"PGDAS padrão dezembro inclui 13º e CPP do 13º");
+assert.ok(total.includes("15.782,50"),"PGDAS dos 12 meses segue a fórmula");
 const compact=ui.match(/min-width:(\d+)px;table-layout:fixed/)?.[1];
 assert.ok(compact&&Number(compact)<=1300,"Diminuir a rolagem horizontal");
 assert.ok(ui.includes("td:first-child{text-align:left;width:74px"),
@@ -90,6 +96,8 @@ assert.ok(ui.includes("tr.fs12-total td{")&&ui.includes("border-left:1px solid #
  "Linha total deve ter divisórias verticais por coluna");
 assert.ok(ui.includes("tr.fs12-total td:nth-child(10)")&&ui.includes("border-left:2px solid #55758b"),
  "Grupos de colunas devem ter separadores reforçados");
+assert.ok(!ui.includes("thead th:nth-child(2)")&&!ui.includes("tbody td:nth-child(2)"),
+ "Nenhuma divisória vertical nas competências e no cabeçalho");
 // A exportação CSV também precisa ter o MESMO número de colunas.
 let blobExport=null,csvClick=null;
 const prevDocument=globalThis.document;
@@ -115,7 +123,9 @@ try{
  const csvRows=csvText.trim().replace(/^\uFEFF/,"").split("\r\n")
   .map(x=>x.split(";"));
  assert.equal(csvRows.length,14,"CSV com cabeçalho, 12 competências e total");
- assert.ok(csvRows.every(row=>row.length===13),"CSV deve ter 13 colunas em todas as linhas");
+ assert.ok(csvRows.every(row=>row.length===14),"CSV deve ter 14 colunas em todas as linhas");
+assert.ok(csvRows[0].at(-1).includes("Total PGDAS-D"),"Total PGDAS-D no CSV");
+assert.ok(csvRows.at(-1).at(-1).includes("15782,50"),"Total PGDAS-D calculado na exportação");
  assert.ok(csvRows[0].join(" ").includes("FGTS mensal (R$)"),"Coluna FGTS mensal no CSV");
  assert.ok(!csvRows[0].join(" ").includes("FGTS calculado"),"CSV sem FGTS calculado");
  assert.ok(!csvRows[0].join(" ").includes("Base INSS recibos"),"CSV sem base dos recibos");
