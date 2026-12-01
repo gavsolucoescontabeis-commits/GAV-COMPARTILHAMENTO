@@ -109,7 +109,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.38";
+const GAV_PORTAL_VERSION="0.13.39";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
@@ -923,6 +923,34 @@ function render(){
  if(view==="experience"&&canUseExperience())experience?.attach(app);
  if(view==="fs12"&&adminView())fs12.attach(app);
  app.querySelectorAll("[data-do]").forEach(b=>b.addEventListener("click",handle));
+ // Identificação Sistema GAV: grava diretamente na empresa (não na competência).
+ // Só atualiza o indicador depois de confirmação do servidor.
+ if(view==="processing"&&adminView()){
+  app.querySelectorAll("[data-gav-payroll-id]").forEach(box=>box.addEventListener("change",async e=>{
+   const input=e.currentTarget,id=input.dataset.gavPayrollId;
+   const company=processingData.companies?.find(c=>c.id===id&&c.serviceKey==="FOLHA");
+   const previous=company?.payrollSystemGav===true;
+   const requested=input.checked;
+   if(!company||busy||!processingData.loaded){input.checked=previous;return;}
+   const currentOfficeId=officeId,currentYear=processingYear,currentMonth=processingMonth;
+   input.disabled=true;
+   try{
+    const saved=await invoke("gav-processing-summary","setPayrollSystemGav",{
+     companyId:id,officeId:currentOfficeId,year:currentYear,month:currentMonth,enabled:requested
+    });
+    if(view==="processing"&&officeId===currentOfficeId){
+     const entry=processingData.companies?.find(c=>c.id===id&&c.serviceKey==="FOLHA");
+     if(entry)entry.payrollSystemGav=saved.enabled===true;
+     render();
+     toastMessage(saved.enabled?"Empresa marcada: Sistema GAV.":"Marcação Sistema GAV desfeita.");
+    }
+   }catch(err){
+    if(input.isConnected){input.checked=previous;input.disabled=false;}
+    if(view==="processing"&&officeId===currentOfficeId)
+     toastMessage("Não foi possível salvar Sistema GAV: "+(err?.message||"tente novamente."));
+   }
+  }));
+ }
  app.querySelectorAll("[data-check-id]").forEach(b=>b.addEventListener("change",()=>{
   if(b.checked)checkedDocs.add(b.dataset.checkId);else checkedDocs.delete(b.dataset.checkId);
   refreshSelectionToolbar();
