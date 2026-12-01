@@ -263,4 +263,61 @@ assert.equal(parseFolha13([annualPayroll],2026).status,"NO_TOTAL","Ano da folha 
 assert.equal(parseFolha13([{page:1,lines:["TOTAL DE VENCIMENTOS 250,00"]}],2025).status,"NO_TOTAL",
  "Não confundir folha normal com folha anual de 13º");
 
+
+
+// Regressão dos PDFs DARF: em certas guias a linha do código/descrição
+// está 2 pontos acima das colunas PRINCIPAL/TOTAL; o agrupamento PDF.js
+// devolve dois textos em linhas diferentes, embora na página pareçam uma linha.
+const brokenDarf={page:1,lines:[
+ "Documento de Arrecadação de Receitas Federais",
+ "Novembro/2025 19/12/2025",
+ "Código Denominação Principal Multa Juros Total",
+ "1082 CONTR PREV DESCONTA SEGURADO-EMPREGADO/AVULSO",
+ "75,00 75,00",
+ "01 CP SEGURADOS - EMPREGADOS",
+ "PA:11/2025 Vencimento:19/12/2025",
+ "1138 CONTRIB PREVIDENCIÁRIA EMPRESA/EMPREGADOR",
+ "200,00 200,00",
+ "01 CP PATRONAL - EMPREGADOS/AVULSOS",
+ "PA:11/2025 Vencimento:19/12/2025",
+ "1646 CONTRIB PREV RISCO AMBIENTAL/APOSENT ESPECIAL",
+ "10,00 10,00",
+ "01 CP PATRONAL - GILRAT AJUSTADO",
+ "PA:11/2025 Vencimento:19/12/2025",
+ "Totais 285,00 285,00"
+]};
+const brokenParsed=parseCppDarf([brokenDarf],{year:2025,month:11});
+assert.equal(brokenParsed.status,"OK","Não perder CPP se o código e o valor estiverem em linhas distintas");
+assert.deepEqual(brokenParsed.totals,{cppEmpresaCents:20000,cppRatCents:1000,cppTotalCents:21000});
+const broken13={page:1,lines:[
+ "Documento de Arrecadação de Receitas Federais",
+ "13º salário 2025",
+ "1082 CONTR PREV DESCONTA SEGURADO",
+ "18,75 18,75",
+ "21 CP SEGURADOS - EMPREGADOS/AVULSOS - 13 SALÁRIO",
+ "1138 CONTRIB PREVIDENCIÁRIA EMPRESA/EMPREGADOR",
+ "50,00 50,00",
+ "21 CP PATRONAL - EMPREGADOS/AVULSOS - 13 SALÁRIO",
+ "1646 CONTRIB PREV RISCO AMBIENTAL/APOSENT ESPECIAL",
+ "2,50 2,50",
+ "21 CP PATRONAL - GILRAT AJUSTADO - 13 SALÁRIO",
+ "Totais 71,25 71,25"
+]};
+const broken13Parsed=parseCppDarf([broken13],{year:2025,month:13});
+assert.equal(broken13Parsed.status,"OK","No 13º os códigos também podem estar acima das quantias");
+assert.deepEqual(broken13Parsed.totals,{cppEmpresaCents:5000,cppRatCents:250,cppTotalCents:5250});
+assert.equal(parseCppDarf([broken13],{year:2025,month:12}).status,"NO_TOTAL",
+ "DARF anual não pode contaminar a competência mensal");
+const noAdjacentAmount=parseCppDarf([{page:1,lines:[
+ "Novembro/2025",
+ "1138 CONTRIB PREVIDENCIÁRIA EMPRESA/EMPREGADOR",
+ "01 CP PATRONAL - EMPREGADOS",
+ "PA:11/2025",
+ "1646 CONTRIB PREV RISCO AMBIENTAL",
+ "10,00 10,00"
+]}],{year:2025,month:11});
+assert.equal(noAdjacentAmount.status,"PARTIAL",
+ "Nunca capturar o valor da linha 1646 como se fosse principal 1138");
+assert.equal(noAdjacentAmount.totals.cppEmpresaCents,null);
+
 console.log("FS12: testes de folha, recibos, FGTS, CPP e 13º concluídos (sem homologar critério fiscal).");
