@@ -275,15 +275,23 @@ export function parseCppDarf(pages,expected={}) {
     reason:"Competência do DARF diferente da competência consultada."};
  }
  const codes={1138:[],1646:[]};
- for(const line of raw){
-  const m=line.trim().match(/^(1138|1646)\b\s+(.+)$/);
-  if(!m)continue;
-  const vals=amounts(m[2]);
-  if(vals.length){
-   // O primeiro número monetário dessa linha é o PRINCIPAL; multas, juros e
-   // totais posteriores não devem ser incorporados novamente.
-   codes[m[1]].push(vals[0]);
+ // Em DARFs da Receita, código/descrição podem ter a linha-base do PDF
+ // alguns pontos acima do PRINCIPAL e do TOTAL. A extração PDF.js pode
+ // retornar "1138 CONTRIB..." e "200,00 200,00" em linhas separadas.
+ // Agrupa somente até a subrubrica "01 CP"/"21 CP", próxima competência
+ // ou próximo código. Jamais captura montantes de outro tributo/competência.
+ for(let i=0;i<raw.length;i++){
+  const line=raw[i].trim();
+  const match=line.match(/^(1138|1646)\b\s*(.*)$/);
+  if(!match)continue;
+  const content=[match[2]];
+  for(let j=i+1;j<raw.length&&j<=i+5;j++){
+   const next=raw[j].trim();
+   if(/^(?:\d{4}\b|(?:0?1|21)\s+CP\b|PA\s*:|TOTAIS\b)/i.test(next))break;
+   content.push(next);
   }
+  const vals=amounts(content.join(" "));
+  if(vals.length)codes[match[1]].push(vals[0]); // PRIMEIRO valor = principal.
  }
  const unique=(code)=>{
   const values=codes[code];
