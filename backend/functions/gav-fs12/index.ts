@@ -247,7 +247,7 @@ Deno.serve(async(req:Request)=>{
      fgts_totals:safeTotals(item.fgtsTotals,["fgtsGuiaCents"]),
      fgts_reason:fgtsReason,fgts_detail_document_id:fgtsDetailId,
      fgts_detail_status:detailStatus,fgts_detail_totals:detailTotals,
-     extractor_version:3,updated_by:user.id,updated_at:new Date().toISOString()});
+     extractor_version:4,updated_by:user.id,updated_at:new Date().toISOString()});
    }
    const unique=[...new Set(ids)];
    const documents=unique.length?checked(await db.from("gav_documents")
