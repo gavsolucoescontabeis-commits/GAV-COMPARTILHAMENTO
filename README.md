@@ -303,3 +303,14 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Pequena redução nos botões, cartões e espaçamentos para acomodar a nova coluna sem prejudicar o restante do controle.
 - Não altera regras existentes de obrigações, FGTS, DARF, DCTFWeb, sem movimento, situação da folha, classificação de arquivos, separação de escritórios ou acessos de clientes. Todas as empresas começam desmarcadas até a administração indicá-las.
 - Teste \`scripts/test_processing_payroll_system.mjs\` integrado à publicação GitHub Pages.
+
+
+## v0.13.40 — Acessos individuais de TTM, DS e clientes à FS12 (01/12/2026)
+- Novo tipo de usuário de escritório com senha e e-mail individuais. A administração GAV cadastra pessoas em **Usuários**, escolhe TTM ou DS, e libera Documentos/FS12. Novas empresas no mesmo escritório ficam acessíveis em leitura. Não permite Processamento, gestão administrativa ou outras carteiras.
+- O usuário é criado no Supabase Auth, com senha provisória exibida uma vez; no primeiro login ele deve alterá-la. O administrador pode suspender, reativar, renovar senha ou alterar a permissão FS12. Nenhum usuário real foi criado sem e-mail fornecido.
+- Central de Documentos: empresas ativas do escritório, selecionáveis pelo usuário, somente com documentos publicados; segurança aplicada em gav-portal-api e gav-drive-pdf.
+- FS12: acesso restrito pelo servidor à carteira autorizada. Clientes por CNPJ só acessam FS12 depois de liberação individual no botão Gerenciar login do cliente. A revisão fiscal e transmissão ao PGDAS-D não são disponibilizadas a esses usuários.
+- Permissões em gav_office_users e gav_memberships.fs12_enabled, privadas com RLS e sem acesso direto do navegador.
+- Login dos escritórios: opção separada Acesso dos escritórios — TTM / DS Contábil. Login de clientes por CNPJ e Google administrador mantidos.
+- Funções novas/alteradas: gav-office-access, gav-portal-api, gav-drive-pdf e gav-fs12; UI portal-office-access.js; testes scripts/test_office_access.mjs.
+- A homologação operacional exige testar logins reais de TTM, DS e um cliente autorizado. Não há credenciais criadas sem autorização individual.
