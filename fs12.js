@@ -174,7 +174,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  function stale(m,type){
   const ex=m.extraction;
-  if(!ex||Number(ex.extractor_version)!==3)return true;
+  if(!ex||Number(ex.extractor_version)!==4)return true;
   if(type==="report"){
    // O relatório geral tem prioridade; caso inexista ou seja ilegível, os
    // recibos são documentos auxiliares rastreados por ID e data de alteração.
