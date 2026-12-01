@@ -48,6 +48,9 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
   finally{loading=false;refresh();}
  }
  async function load(){
+  // Senhas provisórias existem apenas na tela imediatamente após a criação ou renovação.
+  // Ao sair e voltar ao menu, descarta qualquer credencial exibida anteriormente.
+  credential=null;
   await run(async()=>{const data=await invoke("gav-office-access","list");users=data.users||[];});
  }
  function attach(root){
