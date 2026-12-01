@@ -287,7 +287,7 @@ Deno.serve(async(req:Request)=>{
      cpp_darf_totals:cppTotals,cpp_darf_reason:String(item.cppDarfReason||"").slice(0,500),
      cpp_13_darf_document_id:cpp13DarfId,cpp_13_status:cpp13Status,
      cpp_13_totals:cpp13Totals,cpp_13_reason:String(item.cpp13Reason||"").slice(0,500),
-     extractor_version:5,updated_by:user.id,updated_at:new Date().toISOString()});
+     extractor_version:6,updated_by:user.id,updated_at:new Date().toISOString()});
    }
    const unique=[...new Set(ids)];
    const documents=unique.length?checked(await db.from("gav_documents")
