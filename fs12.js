@@ -124,19 +124,20 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<p class="fs12-note">Os valores abaixo são lidos em lote e mantidos para consultas futuras. Não é necessário abrir PDF por PDF.</p>'+
     '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total documental mensal + 13º</th><th>Base FGTS</th>'+
     '<th>Base INSS empresa</th><th>INSS (base dos recibos)</th><th>FGTS calculado</th><th>FGTS mensal na guia</th><th>FGTS 13º na guia</th><th>FGTS total na guia</th>'+
-    '<th>CPP empresa (1138)</th><th>RAT (1646)</th><th>CPP 13º incluída</th><th>Total CPP apurada</th><th>FS12 final</th><th>Conferência</th></tr></thead><tbody>';
+    '<th>CPP empresa (1138)</th><th>RAT (1646)</th><th>CPP 13º incluída</th><th>Total CPP apurada</th><th>FS12 final</th><th>Conferência FGTS</th></tr></thead><tbody>';
    for(const m of months){
     const v=candidates(m),st=status(m),bad=st==="Conferir FGTS mensal";
     html+='<tr><td><strong>'+comp(m)+'</strong></td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
-     '<td title="13º integral lançado somente em dezembro; não inclui novamente a primeira parcela">'+
-       (m.month===12?money(v.v13):"—")+'</td>'+
+     '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual documental")+
+     '">'+(m.month===12?money(v.v13):"—")+'</td>'+
      '<td>'+money(v.vDoc)+'</td>'+
      '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td><td>'+money(v.binssFunc)+'</td>'+
      '<td>'+money(v.fgtsCalc)+'</td><td class="'+(bad?'fs12-diff':'')+'">'+money(v.fgtsMensal)+'</td>'+
      '<td>'+money(v.fgts13)+'</td><td>'+money(v.fgtsGuide)+'</td>'+
-     '<td title="Parte empresa apurada; mensal + competência 13 em dezembro">'+money(v.cppEmployer)+'</td>'+
-     '<td title="RAT/GILRAT ajustado com FAP, código 1646 no DARF; mensal + 13º em dezembro">'+money(v.cppRat)+'</td>'+
+     '<td title="'+esc([m.extraction?.cpp_darf_reason,m.extraction?.cpp_13_reason].filter(Boolean).join(" | "))+
+      '">'+money(v.cppEmployer)+'</td>'+
+     '<td title="RAT ajustado/GILRAT código 1646, sem presumir alíquota ou FAP">'+money(v.cppRat)+'</td>'+
      '<td title="Parcela do DARF anual do 13º, já incluída nas colunas CPP e RAT; não somar novamente">'+
        (m.month===12?money(v.cpp13):"—")+'</td>'+
      '<td title="Soma dos códigos 1138 e 1646 apurados (e 13º em dezembro). Não comprova pagamento.">'+money(v.cppTotal)+'</td>'+
@@ -454,19 +455,25 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  }
  function exportCsv(){
   if(!detail)return;
-  const header=["Competência","Vencimentos (R$)","Base FGTS (R$)","Base INSS empresa (R$)",
-   "Base INSS recibos (R$)","FGTS calculado (R$)","FGTS mensal na guia (R$)","FGTS 13º na guia (R$)","FGTS total na guia (R$)","Fonte","Situação","CPP","FS12 homologada"];
+  const header=["Competência","Vencimentos mensais (R$)","13º integral dezembro (R$)",
+   "Total remuneração documental (R$)","Base FGTS (R$)","Base INSS empresa (R$)",
+   "Base INSS recibos (R$)","FGTS calculado (R$)","FGTS mensal na guia (R$)",
+   "FGTS 13º na guia (R$)","FGTS total na guia (R$)","CPP empresa 1138 (R$)",
+   "RAT 1646 (R$)","CPP do 13º incluída (R$)","CPP total apurada (R$)",
+   "Fonte folha","Conferência FGTS","FS12 homologada"];
   const rows=[header];
   for(const m of monthly()){
    const v=candidates(m);
-   rows.push([String(m.month).padStart(2,"0")+"/"+m.year,csvNumber(v.v),csvNumber(v.bfg),
-    csvNumber(v.binss),csvNumber(v.binssFunc),csvNumber(v.fgtsCalc),
-    csvNumber(v.fgtsMensal),csvNumber(v.fgts13),csvNumber(v.fgtsGuide),
-    m.extraction?.report_source_kind||"",status(m),"PENDENTE DE CRITÉRIO","NÃO HOMOLOGADA"]);
+   rows.push([String(m.month).padStart(2,"0")+"/"+m.year,csvNumber(v.v),csvNumber(v.v13),
+    csvNumber(v.vDoc),csvNumber(v.bfg),csvNumber(v.binss),csvNumber(v.binssFunc),
+    csvNumber(v.fgtsCalc),csvNumber(v.fgtsMensal),csvNumber(v.fgts13),csvNumber(v.fgtsGuide),
+    csvNumber(v.cppEmployer),csvNumber(v.cppRat),csvNumber(v.cpp13),csvNumber(v.cppTotal),
+    m.extraction?.report_source_kind||"",status(m),"NÃO HOMOLOGADA"]);
   }
-  rows.push(["TOTAIS PRELIMINARES",...["v","bfg","binss","binssFunc","fgtsCalc","fgtsMensal","fgts13","fgtsGuide"].map(k=>{
-   const x=aggregate(k);return x.count===12?csvNumber(x.sum):"INCOMPLETO "+x.count+"/12";
-  }),"","PENDENTE","PENDENTE","NÃO HOMOLOGADA"]);
+  rows.push(["TOTAIS PRELIMINARES",...["v","v13","vDoc","bfg","binss","binssFunc",
+   "fgtsCalc","fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(k=>{
+    const x=aggregate(k);return x.count===12?csvNumber(x.sum):"INCOMPLETO "+x.count+"/12";
+   }),"","PRELIMINAR","NÃO HOMOLOGADA"]);
   const csv="\uFEFF"+rows.map(row=>row.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download="GAV_FS12_Extracao_"+pa+"_"+(company()?.cnpj||"empresa")+".csv";
