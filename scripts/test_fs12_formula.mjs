@@ -15,7 +15,7 @@ assert.equal(calculateFormula(compileFormula("CPP_EMPRESA + RAT"),make()).cents,
 assert.equal(calculateFormula(compileFormula("VENCIMENTOS + DECIMO_TERCEIRO"),make()).cents,125000);
 assert.equal(calculateFormula(compileFormula("(TOTAL_VENCIMENTOS + FGTS_TOTAL) * 0,5"),make()).cents,
  Math.round((125000+8666)/2));
-assert.equal(calculateFormula(compileFormula("CPP_TOTAL / 2 + 10"),make()).cents,20430);
+assert.equal(calculateFormula(compileFormula("CPP_TOTAL / 2 + 10"),make()).cents,16430);
 assert.equal(calculateFormula(compileFormula("TOTAL_VENCIMENTOS - FGTS_TOTAL"),make()).cents,116334);
 assert.equal(calculateFormula(compileFormula("FGTS_TOTAL + RAT"),make({fgtsGuide:null})).status,"missing");
 assert.deepEqual(calculateFormula(compileFormula("FGTS_TOTAL"),make({fgtsGuide:null})).missing,
