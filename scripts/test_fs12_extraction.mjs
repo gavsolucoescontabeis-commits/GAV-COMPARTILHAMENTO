@@ -142,4 +142,25 @@ const nonDetail=[{page:2,lines:[
 ]}];
 assert.equal(parseFgtsDetalhe(nonDetail,7680).status,"UNVERIFIED");
 
+
+
+// Simula a leitura por LINHAS VISUAIS de um PDF FGTS Digital girado 90°:
+// cabeçalho fragmentado em duas linhas, 11=mensal, 12=13º e totais ao fim.
+// Valores fictícios; reproduz a ESTRUTURA, nunca os dados do cliente.
+const rotatedRows=[{
+ page:4,lines:[
+ "RELAÇÃO DE TIPOS DE VALOR",
+ "ESTABELECIMENTO: 00.000.000/0000-00",
+ "COMP. QTD. BASE REMUNERAÇÃO FGTS MENSAL FGTS RESCISÓRIO JUROS",
+ "TIPO DE VALOR MULTA TOTAL",
+ "APURAÇÃO TRABALHADORES TOTAL NA GUIA",
+ "11/2025 11 - FGTS mensal 1 1.500,00 120,00 0,00 0,00 0,00 0,00 0,00 120,00",
+ "11/2025 12 - FGTS 13° salário 1 100,00 8,00 0,00 0,00 0,00 0,00 0,00 8,00",
+ "TOTAL FGTS 1.600,00 128,00 0,00 0,00 0,00 0,00 0,00 128,00"
+ ]}];
+const rotatedResult=parseFgtsDetalhe(rotatedRows,12800);
+assert.equal(rotatedResult.status,"VERIFIED","Tabela do PDF girado, ordenada visualmente, deve permitir fechamento");
+assert.equal(rotatedResult.totals.fgtsMensalGuiaCents,12000);
+assert.equal(rotatedResult.totals.fgts13GuiaCents,800);
+
 console.log("FS12: testes de folha, recibos e FGTS concluídos (sem aprovar critério fiscal).");
