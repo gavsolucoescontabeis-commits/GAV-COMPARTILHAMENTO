@@ -385,3 +385,16 @@ O histórico de competências sem movimento permanece visível após uma reativa
 - Largura da coluna Competência reduzida de 82 para **74 px** e largura mínima da tabela de 1220 para **1200 px**.
 - Mantidas as divisórias verticais em todas as células dos totais, com separadores mais fortes nos grupos de vencimentos, bases, FGTS e CPP.
 - Sem alteração de cálculos, informações ou exportação. Teste de regressão para o rótulo, largura e separadores.
+
+
+## v0.13.48 — Total PGDAS-D com fórmula configurável e linha de totais destacada (01/12/2026)
+
+- Acrescentada a 14ª coluna **Total PGDAS-D**, com valor por competência e soma dos 12 meses.
+- Padrão inicial: `TOTAL_VENCIMENTOS + FGTS_TOTAL + CPP_TOTAL`. Total dos vencimentos já soma o 13º em dezembro; total FGTS agrega as parcelas da guia; total CPP agrega parte empresa e RAT/13º sem repetir valores.
+- Em **Configurar Total PGDAS-D**, selecionar qualquer combinação de campos da tabela por checkboxes ou editar manualmente uma expressão com operadores `+ - * /` e parênteses, inclusive multiplicadores e valores numéricos. O formulário alerta sobre componentes contados em duplicidade, sem impor critério fiscal.
+- Motor de expressões seguro em `fs12-formula.js` (sem `eval`), com valores monetários em centavos, verificação de sintaxe e campos permitidos; se um campo da fórmula não estiver disponível na competência, exibe `—`, não zero. O total dos 12 meses informa `N/12` quando incompleto.
+- A fórmula é **individual e persistida por usuário, empresa e PA** em `gav_fs12_formulas`; cada cliente/escritório configura a própria fórmula sem sobrescrever a de outro usuário. Acesso permitido exclusivamente na Edge `gav-fs12` com autorização da empresa e RLS no banco.
+- A exportação CSV acrescenta o valor calculado com a fórmula do usuário e só exporta o total dos 12 meses como completo se todos estiverem disponíveis.
+- Os separadores verticais dos cabeçalhos e das competências foram removidos; permanecem somente na **linha TOTAL / 12 MESES**, entre cada célula e com destaque para grupos.
+- Nota na área de edição: cálculo baseado em dados do acervo; não confundir encargos apurados com efetivamente recolhidos conforme o Manual oficial PGDAS-D.
+- CI: `scripts/test_fs12_formula.mjs` valida a fórmula, permissões de campos, dupla contagem e casos ausentes; `scripts/test_fs12_cpp_preview.mjs` cobre exibição, 14 colunas, CSV, salvamento e restauração após recarregar a FS12. Os demais testes de extração permanecem intactos.
