@@ -1,4 +1,5 @@
 import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,groupPdfTextItems} from "./fs12-extract.js?v=0.13.45";
+import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
@@ -10,6 +11,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
  let pa="2026-11",officeId="",companyId="",overview=null,detail=null,loading=false,error="";
  let progress=null,jobToken=0,pdfLibraryPromise=null;
+ let formulaText=DEFAULT_FORMULA,formulaDraft=DEFAULT_FORMULA,
+  formulaOpen=false,formulaError="",formulaSaving=false;
  const offices=()=>context().offices||[];
  const company=()=>overview?.companies?.find(c=>c.id===companyId)||null;
  const monthly=()=>detail?.months||[];
@@ -41,7 +44,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  function addStyles(){
   if(document.getElementById("gav-fs12-auto-style"))return;
   const el=document.createElement("style");el.id="gav-fs12-auto-style";
-  el.textContent=".gav-fs12{max-width:1510px}.gav-fs12 .fs12-warning{border:1px solid #e1c491;background:#fff9ee;color:#765923;border-radius:9px;padding:13px;margin:12px 0;font-size:12px;line-height:1.5}.gav-fs12 .fs12-note{font-size:12px;color:#546775;line-height:1.6;margin:8px 0}.gav-fs12 .fs12-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.gav-fs12 .fs12-filters label{display:flex;flex-direction:column;gap:5px;min-width:185px;font-size:12px;font-weight:700;color:#546775}.gav-fs12 .fs12-filters select{border:1px solid #d4dee1;border-radius:8px;padding:9px;background:#fff;color:#253542;max-width:450px}.gav-fs12 .fs12-workspace{border:1px solid #d4dee1;background:white;border-radius:12px;margin-top:16px;padding:16px}.gav-fs12 .fs12-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.gav-fs12 .fs12-card{border:1px solid #e4ebed;border-radius:9px;padding:12px}.gav-fs12 .fs12-card span{display:block;font-size:11px;color:#546775}.gav-fs12 .fs12-card strong{display:block;font-size:19px;margin-top:5px;color:#203b56}.gav-fs12 .fs12-table{overflow-x:auto;max-width:100%}.gav-fs12 table{border-collapse:collapse;width:100%;min-width:1200px;table-layout:fixed;font-size:11px}.gav-fs12 th{background:#203b56;color:white;padding:8px 4px;text-align:right;white-space:normal;line-height:1.3;overflow-wrap:break-word}.gav-fs12 td{text-align:right;padding:8px 4px;border-bottom:1px solid #e6ebed;white-space:nowrap;font-variant-numeric:tabular-nums}.gav-fs12 th:first-child,.gav-fs12 td:first-child{text-align:left;width:74px;min-width:74px}.gav-fs12 .fs12-total td:first-child{white-space:normal;line-height:1.35}.gav-fs12 .fs12-total td:first-child span{display:block;white-space:nowrap}.gav-fs12 thead th:nth-child(2),.gav-fs12 thead th:nth-child(5),.gav-fs12 thead th:nth-child(7),.gav-fs12 thead th:nth-child(10){border-left:2px solid #7791a7}.gav-fs12 tbody td:nth-child(2),.gav-fs12 tbody td:nth-child(5),.gav-fs12 tbody td:nth-child(7),.gav-fs12 tbody td:nth-child(10){border-left:2px solid #cfdae1}.gav-fs12 tr.fs12-total td{background:#dde8ee;border-top:2px solid #8ca5b6;border-bottom:2px solid #8ca5b6;border-left:1px solid #b0c3cf;padding-top:11px;padding-bottom:11px}.gav-fs12 tr.fs12-total td:nth-child(2),.gav-fs12 tr.fs12-total td:nth-child(5),.gav-fs12 tr.fs12-total td:nth-child(7),.gav-fs12 tr.fs12-total td:nth-child(10){border-left:2px solid #55758b}.gav-fs12 tbody tr:nth-child(even){background:#f7f9f9}.gav-fs12 tr.fs12-total{background:#eaf0f2;font-weight:800}.gav-fs12 .fs12-state{font-size:11px;font-weight:700}.gav-fs12 .fs12-state.ok{color:#1d714b}.gav-fs12 .fs12-state.pending{color:#8b692e}.gav-fs12 .fs12-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.gav-fs12 .fs12-subtitle{font-weight:750;color:#253542;margin:6px 0 12px}.gav-fs12 .fs12-diff{color:#8f4e2d;font-weight:800}.gav-fs12 .fs12-aux{font-size:11px;color:#546775;margin-top:15px}.gav-fs12 progress{width:100%;height:11px;accent-color:#244b66}.gav-fs12 button:disabled{opacity:.55;cursor:wait}@media(max-width:750px){.gav-fs12 .fs12-cards{grid-template-columns:1fr}.gav-fs12 .fs12-filters label{width:100%}.gav-fs12 .fs12-filters select{max-width:100%}}";
+  el.textContent=".gav-fs12{max-width:1510px}.gav-fs12 .fs12-warning{border:1px solid #e1c491;background:#fff9ee;color:#765923;border-radius:9px;padding:13px;margin:12px 0;font-size:12px;line-height:1.5}.gav-fs12 .fs12-note{font-size:12px;color:#546775;line-height:1.6;margin:8px 0}.gav-fs12 .fs12-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.gav-fs12 .fs12-filters label{display:flex;flex-direction:column;gap:5px;min-width:185px;font-size:12px;font-weight:700;color:#546775}.gav-fs12 .fs12-filters select{border:1px solid #d4dee1;border-radius:8px;padding:9px;background:#fff;color:#253542;max-width:450px}.gav-fs12 .fs12-workspace{border:1px solid #d4dee1;background:white;border-radius:12px;margin-top:16px;padding:16px}.gav-fs12 .fs12-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.gav-fs12 .fs12-card{border:1px solid #e4ebed;border-radius:9px;padding:12px}.gav-fs12 .fs12-card span{display:block;font-size:11px;color:#546775}.gav-fs12 .fs12-card strong{display:block;font-size:19px;margin-top:5px;color:#203b56}.gav-fs12 .fs12-table{overflow-x:auto;max-width:100%}.gav-fs12 table{border-collapse:collapse;width:100%;min-width:1260px;table-layout:fixed;font-size:11px}.gav-fs12 th{background:#203b56;color:white;padding:8px 4px;text-align:right;white-space:normal;line-height:1.3;overflow-wrap:break-word}.gav-fs12 td{text-align:right;padding:8px 4px;border-bottom:1px solid #e6ebed;white-space:nowrap;font-variant-numeric:tabular-nums}.gav-fs12 th:first-child,.gav-fs12 td:first-child{text-align:left;width:74px;min-width:74px}.gav-fs12 .fs12-total td:first-child{white-space:normal;line-height:1.35}.gav-fs12 .fs12-total td:first-child span{display:block;white-space:nowrap}.gav-fs12 tr.fs12-total td{background:#dde8ee;border-top:2px solid #8ca5b6;border-bottom:2px solid #8ca5b6;border-left:1px solid #b0c3cf;padding-top:11px;padding-bottom:11px}.gav-fs12 tr.fs12-total td:nth-child(2),.gav-fs12 tr.fs12-total td:nth-child(5),.gav-fs12 tr.fs12-total td:nth-child(7),.gav-fs12 tr.fs12-total td:nth-child(10),.gav-fs12 tr.fs12-total td:nth-child(14){border-left:2px solid #55758b}.gav-fs12 tbody tr:nth-child(even){background:#f7f9f9}.gav-fs12 tr.fs12-total{background:#eaf0f2;font-weight:800}.gav-fs12 th:last-child{min-width:108px}.gav-fs12 .fs12-pgdas{font-weight:750;color:#203b56}.gav-fs12 .fs12-pgdas small{color:#7b6670;font-weight:400}.gav-fs12 .fs12-config{padding:12px;margin:12px 0;border:1px solid #d7e0e5;border-radius:9px;background:#f8fafb}.gav-fs12 .fs12-config .fs12-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:5px 12px;margin:10px 0}.gav-fs12 .fs12-config label{font-size:12px;display:flex;align-items:center;gap:7px}.gav-fs12 .fs12-config label input[type=checkbox]{margin:0}.gav-fs12 .fs12-config input[type=text]{box-sizing:border-box;width:100%;border:1px solid #bacdd7;border-radius:7px;padding:9px;font:12px ui-monospace,Consolas,monospace}.gav-fs12 .fs12-formula-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.gav-fs12 .fs12-formula-error{color:#a12323;font-size:12px}.gav-fs12 .fs12-formula-warning{color:#79551f;font-size:11px;margin:6px 0}.gav-fs12 .fs12-state{font-size:11px;font-weight:700}.gav-fs12 .fs12-state.ok{color:#1d714b}.gav-fs12 .fs12-state.pending{color:#8b692e}.gav-fs12 .fs12-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.gav-fs12 .fs12-subtitle{font-weight:750;color:#253542;margin:6px 0 12px}.gav-fs12 .fs12-diff{color:#8f4e2d;font-weight:800}.gav-fs12 .fs12-aux{font-size:11px;color:#546775;margin-top:15px}.gav-fs12 progress{width:100%;height:11px;accent-color:#244b66}.gav-fs12 button:disabled{opacity:.55;cursor:wait}@media(max-width:750px){.gav-fs12 .fs12-cards{grid-template-columns:1fr}.gav-fs12 .fs12-filters label{width:100%}.gav-fs12 .fs12-filters select{max-width:100%}}";
   document.head.appendChild(el);
  }
  async function overviewLoad(){
@@ -60,7 +63,12 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   detail=null;
   if(!companyId)return;
   const result=await invoke("gav-fs12","company",{pa,companyId});
-  if(token===jobToken)detail=result;
+  if(token===jobToken){
+   detail=result;
+   formulaText=String(result?.formula||DEFAULT_FORMULA);
+   formulaDraft=formulaText;
+   formulaError="";
+  }
  }
  async function load(){
   if(!officeId)officeId=context().officeId||"";
@@ -95,6 +103,11 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   const sum=present.reduce((a,v)=>a+v,0);
   return {sum,count:present.length};
  }
+ const formulaForMonth=m=>{
+  try{
+   return calculateFormula(compileFormula(formulaText),candidates(m));
+  }catch(e){return {status:"error",error:String(e?.message||e)};}
+ };
  function page(){
   addStyles();
   const c=company(),months=monthly(),pop=progress;
@@ -107,7 +120,24 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    '<label>Empresa<select id="fs12-company">'+selectOptions(overview?.companies||[],"id",c=>(c.code?c.code+" · ":"")+c.legalName,companyId)+'</select></label></div>'+
    '<div class="fs12-actions"><button class="btn btn-line btn-small" data-fs="reload" type="button" '+(loading?'disabled':'')+'>Atualizar documentos</button>'+
    '<button class="btn btn-dark btn-small" data-fs="rescan" type="button" '+(loading||!!pop||!detail?'disabled':'')+'>Reprocessar valores dos 12 meses</button>'+
-   '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar os 12 meses (CSV)</button></div>';
+   '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar os 12 meses (CSV)</button>'+
+   '<button class="btn btn-line btn-small" data-fs="formula" type="button" '+(!detail?'disabled':'')+'>Configurar Total PGDAS-D</button></div>';
+  if(formulaOpen&&c&&detail){
+   const selected=formulaTerms(formulaDraft),warnings=formulaWarnings(formulaDraft);
+   html+='<div class="fs12-config"><strong>Quais valores entram no Total PGDAS-D?</strong>'+
+    '<p class="fs12-note">Marque os campos para somar ou escreva uma fórmula com +, −, ×, ÷ e parênteses.</p>'+
+    '<div class="fs12-choices">'+FORMULA_FIELDS.map(f=>
+     '<label><input type="checkbox" data-fs-part="'+f.key+'" '+(selected.has(f.key)?'checked':'')+'>'+
+      esc(f.label)+'</label>').join("")+'</div>'+
+    '<label for="fs12-formula-input"><strong>Fórmula personalizada</strong></label>'+
+    '<input id="fs12-formula-input" type="text" maxlength="240" spellcheck="false" value="'+esc(formulaDraft)+'">'+
+    (warnings.length?'<p class="fs12-formula-warning">'+esc(warnings.join(" "))+'</p>':"")+
+    (formulaError?'<p class="fs12-formula-error" role="alert">'+esc(formulaError)+'</p>':"")+
+    '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving?'disabled':'')+'>Salvar fórmula</button>'+
+    '<button type="button" class="btn btn-line btn-small" data-fs="reset-formula">Padrão</button>'+
+    '<button type="button" class="btn btn-line btn-small" data-fs="cancel-formula">Fechar</button></div>'+
+    '<p class="fs12-note">Fórmula de apoio: os valores apurados podem diferir dos efetivamente pagos ou recolhidos.</p></div>';
+  }
   if(error)html+='<div class="fs12-warning" role="alert">'+esc(error)+'</div>';
   if(pop)html+='<div class="fs12-workspace" role="status"><strong>Leitura automática:</strong> '+esc(pop.message)+
    '<p class="fs12-note">'+pop.done+' de '+pop.total+' competência(s) processadas.</p>'+
@@ -123,9 +153,12 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     ''+
     '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th><th>Base FGTS</th>'+
     '<th>Base INSS empresa</th><th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
-    '<th>CPP empresa</th><th>RAT</th><th>CPP 13º</th><th>CPP total</th></tr></thead><tbody>';
+    '<th>CPP empresa</th><th>RAT</th><th>CPP 13º</th><th>CPP total</th><th title="Resultado da fórmula escolhida">Total PGDAS-D</th></tr></thead><tbody>';
    for(const m of months){
-    const v=candidates(m);
+    const v=candidates(m),calculated=formulaForMonth(m);
+    const pgdasTitle=calculated.status==="missing"?
+     "Sem dados: "+calculated.missing.join(", "):
+     calculated.status==="error"?calculated.error:"Total da fórmula configurada";
     html+='<tr><td><strong>'+comp(m)+'</strong></td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
      '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
@@ -137,7 +170,9 @@ export function createFs12({invoke,esc,context,refresh,toast}){
       '">'+money(v.cppEmployer)+'</td>'+
      '<td title="RAT ajustado — código 1646">'+money(v.cppRat)+'</td>'+
      '<td title="CPP de 13º já incluída no total">'+(m.month===12?money(v.cpp13):"—")+'</td>'+
-     '<td>'+money(v.cppTotal)+'</td></tr>';
+     '<td>'+money(v.cppTotal)+'</td>'+
+     '<td class="fs12-pgdas" title="'+esc(pgdasTitle)+'">'+
+      (calculated.status==="ok"?money(calculated.cents):"—")+'</td></tr>';
    }
    html+='<tr class="fs12-total"><td title="Total dos 12 meses"><span>TOTAL</span><span>12 MESES</span></td>';
    for(const key of ["v","v13","vDoc","bfg","binss","fgtsMensal","fgts13","fgtsGuide",
@@ -145,7 +180,12 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     const a=aggregate(key);html+='<td title="'+a.count+'/12 competências com valor extraído">'+
      (a.count?money(a.sum):"—")+(a.count<12?' <small>('+a.count+'/12)</small>':'')+'</td>';
    }
-   html+='</tr></tbody></table></div></section>';
+   const pgdas=months.map(formulaForMonth);
+   const valid=pgdas.filter(x=>x.status==="ok");
+   const amount=valid.reduce((sum,x)=>sum+x.cents,0);
+   html+='<td class="fs12-pgdas" title="'+valid.length+' das 12 competências com todos os campos da fórmula">'+
+    (valid.length?money(amount):"—")+(valid.length<12?' <small>('+valid.length+'/12)</small>':"")+
+    '</td></tr></tbody></table></div></section>';
   }
   html+='</div>';
   return html;
