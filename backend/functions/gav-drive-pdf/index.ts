@@ -41,8 +41,23 @@ Deno.serve(async req=>{
   const b=await req.json(),company=String(b.companyId||""),document=String(b.documentId||"");
   const admin=user.email?.toLowerCase()==="gavsolucoescontabeis@gmail.com"&&!!user.email_confirmed_at&&user.app_metadata?.providers?.includes("google")&&!!get(await s.from("gav_admin_users").select("user_id").eq("user_id",user.id).eq("active",true).maybeSingle());
   if(!admin){
-   const m=get(await s.from("gav_memberships").select("user_id").eq("user_id",user.id).eq("company_id",company).eq("active",true).maybeSingle());
-   if(!m)err("Você não tem acesso aos documentos desta empresa.",403);
+   const officeMember=user.app_metadata?.gav_account_kind==="office"?
+    get(await s.from("gav_office_users")
+     .select("office_id,can_documents,password_change_required").eq("user_id",user.id)
+     .eq("active",true).eq("can_documents",true).maybeSingle()):null;
+   if(officeMember){
+    if(officeMember.password_change_required||user.app_metadata?.gav_password_change_required)
+     err("Defina sua senha definitiva antes de acessar os documentos.",403);
+    const inOffice=get(await s.from("gav_companies").select("id").eq("id",company)
+     .eq("office_id",officeMember.office_id).eq("is_active",true).maybeSingle());
+    if(!inOffice)err("Empresa fora do seu escritório.",403);
+   }else{
+    if(user.app_metadata?.gav_account_kind==="office")err("Usuário de escritório inativo.",403);
+    const m=get(await s.from("gav_memberships").select("user_id,password_change_required")
+     .eq("user_id",user.id).eq("company_id",company).eq("active",true).maybeSingle());
+    if(!m||m.password_change_required||user.app_metadata?.gav_password_change_required)
+     err("Você não tem acesso aos documentos desta empresa.",403);
+   }
   }
   const doc=get(await s.from("gav_documents").select("id,drive_file_id,drive_folder_link_id,mime_type,file_name,published_at,review_status").eq("id",document).eq("company_id",company).maybeSingle());
   if(!doc)err("Documento não encontrado.",404);
