@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos} from "./fs12-extract.js?v=0.13.41";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe} from "./fs12-extract.js?v=0.13.42";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
@@ -19,11 +19,20 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   if(ext.report_status==="ERROR"||ext.fgts_status==="ERROR")return "Falha na leitura";
   if(ext.report_status==="NO_TOTAL"||ext.fgts_status==="NO_TOTAL")return "Revisar leiaute";
   if(ext.report_status==="OK"&&ext.fgts_status==="OK"){
-   // Recibos não necessariamente incluem férias, 13º e pró-labore; diferença
-   // com FGTS da guia pode ser legítima e deve ficar em conferência documental.
+   // Somente valores de mesma natureza: FGTS mensal da folha x mensal da guia.
+   if(ext.fgts_detail_status==="VERIFIED"){
+    const calc=ext.report_totals?.fgtsCalculadoCents,
+     mensal=ext.fgts_detail_totals?.fgtsMensalGuiaCents;
+    if(calc!==null&&calc!==undefined&&mensal!==null&&mensal!==undefined&&
+       Math.abs(calc-mensal)>1)return "Conferir FGTS mensal";
+    if(ext.report_source_kind==="RECEIPTS")return "Recibos (conferir)";
+    return (ext.fgts_detail_totals?.fgts13GuiaCents||0)>0?
+     "Mensal + 13º conferidos":"FGTS mensal conferido";
+   }
    if(ext.report_source_kind==="RECEIPTS")return "Recibos (conferir)";
-   const calc=ext.report_totals?.fgtsCalculadoCents,guide=ext.fgts_totals?.fgtsGuiaCents;
-   if(calc!==null&&calc!==undefined&&guide!==null&&guide!==undefined&&Math.abs(calc-guide)>1)return "Divergência FGTS";
+   const calc=ext.report_totals?.fgtsCalculadoCents,guia=ext.fgts_totals?.fgtsGuiaCents;
+   if(calc!==null&&calc!==undefined&&guia!==null&&guia!==undefined&&
+      Math.abs(calc-guia)>1)return "Composição a conferir";
    return "Valores extraídos";
   }
   if(ext.report_status==="NO_FILE"&&ext.fgts_status==="NO_FILE")return "Sem arquivos";
@@ -63,7 +72,9 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   return {v:ex.report_totals?.vencimentosCents??null,bfg:ex.report_totals?.baseFgtsCents??null,
    binss:ex.report_totals?.baseInssEmpCents??null,binssFunc:ex.report_totals?.baseInssFuncCents??null,
    fgtsCalc:ex.report_totals?.fgtsCalculadoCents??null,
-   fgtsGuide:ex.fgts_totals?.fgtsGuiaCents??null};
+   fgtsGuide:ex.fgts_totals?.fgtsGuiaCents??null,
+   fgtsMensal:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgtsMensalGuiaCents??null:null,
+   fgts13:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgts13GuiaCents??null:null};
  };
  function aggregate(key){
   const present=monthly().map(m=>candidates(m)[key]).filter(v=>v!==null);
@@ -98,18 +109,21 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<div class="fs12-card"><span>Guias FGTS com total extraído</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     '<p class="fs12-note">Os valores abaixo são lidos em lote e mantidos para consultas futuras. Não é necessário abrir PDF por PDF.</p>'+
     '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos da folha</th><th>Base FGTS</th>'+
-    '<th>Base INSS empresa</th><th>INSS (base dos recibos)</th><th>FGTS calculado</th><th>FGTS da guia</th><th>CPP</th><th>FS12 final</th><th>Conferência</th></tr></thead><tbody>';
+    '<th>Base INSS empresa</th><th>INSS (base dos recibos)</th><th>FGTS calculado</th><th>FGTS mensal na guia</th><th>FGTS 13º na guia</th><th>FGTS total na guia</th><th>CPP</th><th>FS12 final</th><th>Conferência</th></tr></thead><tbody>';
    for(const m of months){
-    const v=candidates(m),st=status(m),bad=st==="Divergência FGTS";
+    const v=candidates(m),st=status(m),bad=st==="Conferir FGTS mensal";
     html+='<tr><td><strong>'+comp(m)+'</strong></td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
      '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td><td>'+money(v.binssFunc)+'</td>'+
-     '<td>'+money(v.fgtsCalc)+'</td><td class="'+(bad?'fs12-diff':'')+'">'+money(v.fgtsGuide)+'</td>'+
+     '<td>'+money(v.fgtsCalc)+'</td><td class="'+(bad?'fs12-diff':'')+'">'+money(v.fgtsMensal)+'</td>'+
+     '<td>'+money(v.fgts13)+'</td><td>'+money(v.fgtsGuide)+'</td>'+
      '<td title="Critério legal a definir">A definir</td><td title="Aguardando a confirmação das rubricas e dos encargos">—</td>'+
-     '<td title="'+esc(m.extraction?.report_reason||"")+'" class="fs12-state '+(["Valores extraídos","Recibos (conferir)"].includes(st)?'ok':'pending')+'">'+esc(st)+'</td></tr>';
+     '<td title="'+esc([m.extraction?.report_reason,m.extraction?.fgts_reason,
+     m.extraction?.fgts_detail_status==="VERIFIED"?"Composição da guia documentada":""].filter(Boolean).join(" | "))+
+     '" class="fs12-state '+(["Valores extraídos","FGTS mensal conferido","Mensal + 13º conferidos"].includes(st)?'ok':'pending')+'">'+esc(st)+'</td></tr>';
    }
    html+='<tr class="fs12-total"><td>TOTAL DOS 12 MESES</td>';
-   for(const key of ["v","bfg","binss","binssFunc","fgtsCalc","fgtsGuide"]){
+   for(const key of ["v","bfg","binss","binssFunc","fgtsCalc","fgtsMensal","fgts13","fgtsGuide"]){
     const a=aggregate(key);html+='<td title="'+a.count+'/12 competências com valor extraído">'+
      (a.count?money(a.sum):"—")+(a.count<12?' <small>('+a.count+'/12)</small>':'')+'</td>';
    }
@@ -336,7 +350,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     csvNumber(v.binss),csvNumber(v.binssFunc),csvNumber(v.fgtsCalc),csvNumber(v.fgtsGuide),
     m.extraction?.report_source_kind||"",status(m),"PENDENTE DE CRITÉRIO","NÃO HOMOLOGADA"]);
   }
-  rows.push(["TOTAIS PRELIMINARES",...["v","bfg","binss","binssFunc","fgtsCalc","fgtsGuide"].map(k=>{
+  rows.push(["TOTAIS PRELIMINARES",...["v","bfg","binss","binssFunc","fgtsCalc","fgtsMensal","fgts13","fgtsGuide"].map(k=>{
    const x=aggregate(k);return x.count===12?csvNumber(x.sum):"INCOMPLETO "+x.count+"/12";
   }),"","PENDENTE","PENDENTE","NÃO HOMOLOGADA"]);
   const csv="\uFEFF"+rows.map(row=>row.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
