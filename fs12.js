@@ -191,19 +191,59 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   return html;
  }
  function attach(root){
-  root.querySelector("#fs12-pa")?.addEventListener("change",e=>{pa=e.target.value;companyId="";void overviewLoad();});
-  root.querySelector("#fs12-office")?.addEventListener("change",e=>{officeId=e.target.value;companyId="";void overviewLoad();});
+  root.querySelector("#fs12-pa")?.addEventListener("change",e=>{pa=e.target.value;companyId="";formulaOpen=false;void overviewLoad();});
+  root.querySelector("#fs12-office")?.addEventListener("change",e=>{officeId=e.target.value;companyId="";formulaOpen=false;void overviewLoad();});
   root.querySelector("#fs12-company")?.addEventListener("change",e=>{
-   const token=++jobToken;companyId=e.target.value;error="";progress=null;loading=true;refresh();
+   const token=++jobToken;companyId=e.target.value;error="";progress=null;loading=true;formulaOpen=false;refresh();
    void companyLoad(token).then(()=>{if(jobToken===token){loading=false;refresh();void extractMissing(token,false);}})
     .catch(err=>{if(jobToken===token){loading=false;error=err?.message||"Não foi possível carregar empresa.";refresh();}});
   });
+  root.querySelector("#fs12-formula-input")?.addEventListener("change",e=>{
+   formulaDraft=String(e.target.value||"").trim().toUpperCase();
+   formulaError="";refresh();
+  });
+  root.querySelectorAll("[data-fs-part]").forEach(chk=>chk.addEventListener("change",()=>{
+   const selected=formulaTerms(formulaDraft);
+   if(chk.checked)selected.add(chk.dataset.fsPart);
+   else selected.delete(chk.dataset.fsPart);
+   formulaDraft=FORMULA_FIELDS.filter(f=>selected.has(f.key)).map(f=>f.key).join(" + ");
+   formulaError="";refresh();
+  }));
   root.querySelectorAll("[data-fs]").forEach(btn=>btn.addEventListener("click",()=>{
    const action=btn.dataset.fs;
    if(action==="reload")return void reloadDriveAndOverview();
    if(action==="rescan")return void extractMissing(jobToken,true);
    if(action==="csv")return exportCsv();
+   if(action==="formula"){
+    formulaDraft=formulaText;formulaError="";formulaOpen=!formulaOpen;refresh();return;
+   }
+   if(action==="cancel-formula"){
+    formulaOpen=false;formulaError="";formulaDraft=formulaText;refresh();return;
+   }
+   if(action==="reset-formula"){
+    formulaDraft=DEFAULT_FORMULA;formulaError="";refresh();return;
+   }
+   if(action==="save-formula")return void saveFormula();
   }));
+ }
+ async function saveFormula(){
+  if(formulaSaving||!companyId||!detail)return;
+  let compiled;
+  try{compiled=compileFormula(formulaDraft);}
+  catch(e){formulaError=String(e?.message||"Fórmula inválida.");refresh();return;}
+  const selectedCompany=companyId,selectedPa=pa,token=jobToken;
+  formulaSaving=true;formulaError="";refresh();
+  try{
+   const response=await invoke("gav-fs12","saveFormula",{companyId:selectedCompany,pa:selectedPa,
+    expression:compiled.expression});
+   if(token!==jobToken||companyId!==selectedCompany||pa!==selectedPa)return;
+   formulaText=response.expression||compiled.expression;
+   formulaDraft=formulaText;formulaError="";formulaOpen=false;
+   if(detail)detail.formula=formulaText;
+   toast("Fórmula do PGDAS-D salva para esta empresa e período.");
+  }catch(e){
+   if(token===jobToken)formulaError=String(e?.message||"Não foi possível salvar a fórmula.");
+  }finally{formulaSaving=false;if(token===jobToken)refresh();}
  }
  const isDriveFailure=e=>/Drive|Google|refresh|autoriza|token|401|403|409|conex[aã]o/i.test(e?.message||"");
  async function reloadDriveAndOverview(){
@@ -483,19 +523,23 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   const header=["Competência","Vencimentos mensais (R$)","13º integral dezembro (R$)",
    "Total vencimentos + 13º (R$)","Base FGTS (R$)","Base INSS empresa (R$)",
    "FGTS mensal (R$)","FGTS 13º (R$)","FGTS total (R$)","CPP empresa (R$)",
-   "RAT (R$)","CPP 13º (R$)","CPP total (R$)"];
+   "RAT (R$)","CPP 13º (R$)","CPP total (R$)","Total PGDAS-D (R$)"];
   const rows=[header];
   for(const m of monthly()){
    const v=candidates(m);
    rows.push([String(m.month).padStart(2,"0")+"/"+m.year,csvNumber(v.v),csvNumber(v.v13),
     csvNumber(v.vDoc),csvNumber(v.bfg),csvNumber(v.binss),
     csvNumber(v.fgtsMensal),csvNumber(v.fgts13),csvNumber(v.fgtsGuide),
-    csvNumber(v.cppEmployer),csvNumber(v.cppRat),csvNumber(v.cpp13),csvNumber(v.cppTotal)]);
+    csvNumber(v.cppEmployer),csvNumber(v.cppRat),csvNumber(v.cpp13),csvNumber(v.cppTotal),
+    formulaForMonth(m).status==="ok"?csvNumber(formulaForMonth(m).cents):""]);
   }
+  const pgdas=monthly().map(formulaForMonth);
+  const valid=pgdas.filter(x=>x.status==="ok");
   rows.push(["TOTAL DOS 12 MESES",...["v","v13","vDoc","bfg","binss",
    "fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(k=>{
     const x=aggregate(k);return x.count===12?csvNumber(x.sum):"INCOMPLETO "+x.count+"/12";
-   })]);
+   }),valid.length===12?csvNumber(valid.reduce((sum,x)=>sum+x.cents,0)):
+      "INCOMPLETO "+valid.length+"/12"]);
   const csv="\uFEFF"+rows.map(row=>row.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download="GAV_FS12_Extracao_"+pa+"_"+(company()?.cnpj||"empresa")+".csv";
