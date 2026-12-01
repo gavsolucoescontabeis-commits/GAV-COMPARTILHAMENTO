@@ -68,7 +68,7 @@ Deno.serve(async(req:Request)=>{
    if(!office||!["TTM","DS CONTÁBIL"].includes(office.code))
     deny("Selecione TTM ou DS Contábil.",400);
    const canDocuments=body.canDocuments===true,canFs12=body.canFs12===true;
-   if(!canDocuments||!canFs12)deny("Neste perfil, Central de Documentos e FS12 devem estar habilitados.",400);
+   if(!canDocuments||canFs12&&!canDocuments)deny("Ative a Central de Documentos para liberar o usuário.",400);
    if(await existingUser(email))deny("E-mail já possui uma conta. Use outro usuário ou confira o cadastro existente.",409);
    const password=generatePassword();
    const created=await db.auth.admin.createUser({email,password,email_confirm:true,
@@ -77,7 +77,7 @@ Deno.serve(async(req:Request)=>{
    const uid=created.data.user.id;
    try{
     ok(await db.from("gav_office_users").insert({user_id:uid,office_id:office.id,email,active:true,
-     can_documents:true,can_fs12:true,password_change_required:true,created_by:user.id}));
+     can_documents:canDocuments,can_fs12:canFs12,password_change_required:true,created_by:user.id}));
    }catch(e){
     await db.auth.admin.deleteUser(uid);
     throw e;
@@ -88,6 +88,13 @@ Deno.serve(async(req:Request)=>{
   if(!/^[a-f0-9-]{36}$/i.test(uid))deny("Usuário inválido.",400);
   const row=ok(await db.from("gav_office_users").select("user_id,email,office_id,active").eq("user_id",uid).maybeSingle());
   if(!row)deny("Usuário não cadastrado.",404);
+  if(action==="setPermissions"){
+   const canDocuments=body.canDocuments===true,canFs12=body.canFs12===true;
+   if(!canDocuments||canFs12&&!canDocuments)deny("A Central de Documentos é necessária para acesso ao escritório.",400);
+   ok(await db.from("gav_office_users").update({can_documents:canDocuments,
+    can_fs12:canFs12,updated_at:new Date().toISOString()}).eq("user_id",uid));
+   return send({ok:true,canDocuments,canFs12});
+  }
   if(action==="setActive"){
    if(typeof body.active!=="boolean")deny("Status inválido.",400);
    ok(await db.from("gav_office_users").update({active:body.active,updated_at:new Date().toISOString()}).eq("user_id",uid));
