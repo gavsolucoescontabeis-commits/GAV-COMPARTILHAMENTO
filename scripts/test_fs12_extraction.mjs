@@ -2,7 +2,7 @@
 import {readFileSync} from "node:fs";
 import {strict as assert} from "node:assert";
 const file=readFileSync(new URL("../fs12-extract.js",import.meta.url),"utf8");
-const {parseFolha,parseFgts,centsBR,parseDctf,parseRecibos}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
+const {parseFolha,parseFgts,centsBR,parseDctf,parseRecibos,parseFgtsDetalhe}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(file));
 
 assert.equal(centsBR("1.234,56"),123456);
 assert.equal(centsBR("142.345,67"),14234567);
@@ -114,5 +114,32 @@ const withoutReceipt=parseRecibos([{
  ]
 }],{year:2025,month:11});
 assert.equal(withoutReceipt.status,"NO_TOTAL","Base FGTS da guia não vira automaticamente salário");
+
+
+// Documento FGTS Digital por tipo de valor; números inventados para os testes.
+const detailPages=[{page:4,lines:[
+ "Apuração Tipo de Valor Base Remuneração Total Qtd. Trabalhadores",
+ "11/2025 11 - FGTS mensal 1 900,00 72,00 0,00 0,00 0,00 0,00 0,00 72,00",
+ "11/2025 12 - FGTS 13° salário 1 60,00 4,80 0,00 0,00 0,00 0,00 0,00 4,80",
+ "Total FGTS 960,00 76,80 0,00 0,00 0,00 0,00 0,00 76,80"
+]}];
+const detail=parseFgtsDetalhe(detailPages,7680);
+assert.equal(detail.status,"VERIFIED","Mensal mais 13º deve coincidir com o total da guia");
+assert.equal(detail.totals.fgtsMensalGuiaCents,7200);
+assert.equal(detail.totals.fgts13GuiaCents,480);
+assert.equal(detail.totals.fgtsDetalheTotalCents,7680);
+// Se o documento não discriminar ou houver multas/juros/outras rubricas,
+// não atribuir a diferença ao FGTS mensal.
+assert.equal(parseFgtsDetalhe([{page:1,lines:[
+ "FGTS total 76,80 sem discriminação"
+]}],7680).status,"UNVERIFIED");
+assert.equal(parseFgtsDetalhe(detailPages,8280).status,"UNVERIFIED",
+ "O total da guia diferente das parcelas conhecidas nunca gera falsa confirmação");
+// Mesmo nome de tipo de valor repetido em resumo de categoria não deve somar duas vezes.
+const nonDetail=[{page:2,lines:[
+ "Total FGTS 960,00 76,80",
+ "11/2025 11 - FGTS mensal 1 900,00 72,00"
+]}];
+assert.equal(parseFgtsDetalhe(nonDetail,7680).status,"UNVERIFIED");
 
 console.log("FS12: testes de folha, recibos e FGTS concluídos (sem aprovar critério fiscal).");
