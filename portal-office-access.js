@@ -15,10 +15,16 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
    '<label>E-mail individual de acesso<input class="input" id="gav-office-email" type="email" maxlength="254" autocomplete="off" required placeholder="usuario@escritorio.com.br"></label></div>'+
    '<div class="gav-access-checks"><label><input type="checkbox" id="gav-office-docs" checked> Central de Documentos</label>'+
    '<label><input type="checkbox" id="gav-office-fs12" checked> Módulo FS12</label></div>'+
-   '<div class="gav-access-actions"><button type="submit" class="btn btn-dark" '+(loading?'disabled':'')+'>Criar acesso individual</button></div></form>'+
-   '<p class="subtle">Após o cadastro, será gerada uma senha provisória para entrega segura ao usuário. No primeiro login ele deverá trocá-la. Não compartilhe a senha em grupos.</p></div>';
+   '<div class="gav-access-actions"><button type="submit" class="btn btn-dark" '+(loading?'disabled':'')+'>Cadastrar e gerar convite</button></div></form>'+
+   '<p class="subtle">Gere um convite individual de uso único, válido por 7 dias. O usuário cria a própria senha. Envie pelo WhatsApp ou copie a mensagem pronta.</p></div>';
   if(error)out+='<div class="gav-access-error" role="alert">'+esc(error)+'</div>';
-  if(credential)out+='<div class="gav-access-credential" role="status"><strong>Credencial criada/renovada — exibição única</strong>'+
+  if(credential?.inviteUrl)out+='<div class="gav-access-credential" role="status"><strong>Convite de acesso pronto</strong>'+
+   '<p>Usuário: <strong>'+esc(credential.email)+'</strong></p><p><code style="overflow-wrap:anywhere;user-select:all">'+esc(credential.inviteUrl)+'</code></p>'+
+   '<p>Válido por 7 dias, de uso único. Envie somente ao titular.</p>'+
+   '<div class="gav-access-actions"><button type="button" class="btn btn-dark btn-small" data-access="send-invite">Enviar pelo WhatsApp</button>'+
+   '<button type="button" class="btn btn-line btn-small" data-access="copy-invite">Copiar convite</button>'+
+   '<button type="button" class="btn btn-line btn-small" data-access="dismiss">Fechar</button></div></div>';
+  else if(credential)out+='<div class="gav-access-credential" role="status"><strong>Credencial criada/renovada — exibição única</strong>'+
    '<p>Usuário: <strong>'+esc(credential.email)+'</strong></p>'+
    '<p>Senha provisória: <code>'+esc(credential.password)+'</code></p>'+
    '<p>Na entrada, escolha "Acesso dos escritórios". A senha precisa ser alterada pelo próprio usuário.</p>'+
@@ -30,15 +36,14 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
   for(const u of users){
    const active=u.active===true;
    out+='<div class="gav-access-user"><div class="gav-access-details"><strong>'+esc(u.email)+'</strong>'+
-     '<small>'+esc(officeName(u.office_id))+' · '+(active?'Ativo':'Suspenso')+
-      (u.password_change_required?' · aguardando nova senha':'')+'</small>'+
+     '<small>'+esc(officeName(u.office_id))+' · '+(active?(u.password_change_required?'Aguardando ativação':'Ativo'):'Suspenso')+'</small>'+
      '<div class="gav-access-checks"><label><input type="checkbox" data-access-fs12="'+esc(u.user_id)+'" '+
       (u.can_fs12?'checked ':'')+(!active||loading?'disabled ':'')+'> FS12 liberada</label>'+
       '<span>Documentos: '+(u.can_documents?'liberados':'bloqueados')+'</span></div></div>'+
      '<div class="gav-access-actions"><button class="btn btn-line btn-small" type="button" data-access="toggle" data-id="'+esc(u.user_id)+'" '+
      (loading?'disabled':'')+'>'+(active?'Suspender':'Reativar')+'</button>'+
-     '<button class="btn btn-line btn-small" type="button" data-access="reset" data-id="'+esc(u.user_id)+'" '+
-     (loading||!active?'disabled':'')+'>Renovar senha</button></div></div>';
+     '<button class="btn btn-line btn-small" type="button" data-access="invite" data-id="'+esc(u.user_id)+'" '+
+     (loading||!active?'disabled':'')+'>'+(u.password_change_required?'Gerar convite de acesso':'Renovar acesso por convite')+'</button></div></div>';
   }
   return out+'</div></div>';
  }
@@ -65,13 +70,18 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
    void run(async()=>{
     credential=await invoke("gav-office-access","create",{officeId,email,canDocuments,canFs12});
     const listed=await invoke("gav-office-access","list");users=listed.users||[];
-    toast("Acesso criado. Encaminhe a senha provisória somente ao titular.");
+    toast("Acesso criado. Convite pronto para enviar.");
    });
   });
   root.querySelectorAll("[data-access]").forEach(button=>button.addEventListener("click",()=>{
    const action=button.dataset.access,id=button.dataset.id;
    if(action==="dismiss"){credential=null;refresh();return}
    if(action==="refresh"){void load();return}
+   if(["send-invite","copy-invite"].includes(action)&&credential?.inviteUrl){
+    const msg="*GAV Soluções Contábeis*\n\nSeu acesso individual ao portal do escritório está disponível.\n\n*Ativar meu acesso:*\n"+credential.inviteUrl+"\n\nInforme seu e-mail de acesso e crie sua senha pessoal. Convite individual de uso único, válido por 7 dias.";
+    if(action==="send-invite"){window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank","noopener,noreferrer");return;}
+    void navigator.clipboard.writeText(msg).then(()=>toast("Convite copiado."),()=>toast("Não foi possível copiar. Selecione o link exibido."));return;
+   }
    const u=users.find(u=>u.user_id===id);
    if(!u)return;
    if(action==="toggle"){
@@ -82,11 +92,12 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
      users=(await invoke("gav-office-access","list")).users||[];
     });return;
    }
-   if(action==="reset"){
-    if(!window.confirm("Gerar uma NOVA senha provisória para "+u.email+"? A anterior deixará de funcionar."))return;
+   if(action==="invite"){
+    if(!u.password_change_required&&!window.confirm("Renovar o acesso de "+u.email+"? A senha atual deixará de funcionar e o usuário deverá criar outra pelo convite."))return;
     credential=null;
     void run(async()=>{
-     credential=await invoke("gav-office-access","resetPassword",{userId:id});
+     credential=await invoke("gav-office-access","issueInvite",{userId:id});
+     toast("Convite pronto para enviar.");
      users=(await invoke("gav-office-access","list")).users||[];
     });
    }

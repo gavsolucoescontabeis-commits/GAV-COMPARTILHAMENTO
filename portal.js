@@ -102,7 +102,7 @@ import {createClient} from "https://esm.sh/@supabase/supabase-js@2.76.1";
 import {pushCard,pushInit,pushToggle,pushLogout} from "./portal-push.js?v=0.13.17";
 import {buildProcessingPage} from "./portal-processing.js?v=0.13.39";
 import {createFs12} from "./fs12.js?v=0.13.49";
-import {createOfficeAccess} from "./portal-office-access.js?v=0.13.40";
+import {createOfficeAccess} from "./portal-office-access.js?v=0.13.50";
 /* Experiência agora integrada ao próprio portal: carregamento independente. */
 const ROOT="https://kiunegfjbfhvvlkxqvos.supabase.co";
 const PUB="sb_publishable_QpDD6nZEdRPtvOeJCSOZ9A_FMaA2Za7";
@@ -110,7 +110,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.49";
+const GAV_PORTAL_VERSION="0.13.50";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
@@ -165,7 +165,16 @@ const C=[["ADMISSOES","Admissões"],["RESCISOES","Rescisões"],["FERIAS","Féria
 let role="",companies=[],docs=[],links=[],candidates=[],selected="",view="offices",cat="",year=new Date().getFullYear(),month="ALL",session=null,googleToken="",hasDriveSecret=false,notice="",busy=false;
 let previewAsClient=false,clientDocs=[],pilotTestCredential=null,previewFs12=null,previewFs12Company="";
 let passwordChangeRequired=false,clientManaged=false,officeCanFs12=false,clientFs12CompanyIds=new Set(),accessPanelOpen=false,accessPanelCompany="",accessStatus=null,clientCredential=null,clientInvite=null;
+const officeInvitationHash=location.hash.match(/^#convite-escritorio=([a-f0-9]{64})$/i);
+let officeActivationToken=officeInvitationHash?.[1]?.toLowerCase()||"",officeActivationInfo=null;
+try{
+ if(officeActivationToken)sessionStorage.setItem("gav-office-activation-token",officeActivationToken);
+ else if(!location.hash){const saved=sessionStorage.getItem("gav-office-activation-token")||"";officeActivationToken=/^[a-f0-9]{64}$/.test(saved)?saved:"";}
+ if(officeInvitationHash)sessionStorage.removeItem("gav-activation-token");
+}catch(_e){}
+if(officeInvitationHash)history.replaceState(null,"",location.pathname+location.search);
 const invitationHash=location.hash.match(/^#convite=([a-f0-9]{64})$/i);
+if(invitationHash){officeActivationToken="";try{sessionStorage.removeItem("gav-office-activation-token")}catch(_e){}}
 let activationToken=invitationHash?.[1]?.toLowerCase()||"",activationCompany=null;
 try{
  if(activationToken)sessionStorage.setItem("gav-activation-token",activationToken);
@@ -468,7 +477,45 @@ function invitationLogin(){
  '<section class="login-panel"><div class="eyebrow">GAV COMPARTILHAR DOCS · ATIVAÇÃO DE CLIENTE</div>'+message+form+
  '<p class="subtle" style="font-size:12px;margin-top:25px">Este convite é individual e válido uma única vez. Não encaminhe a outras pessoas.</p>'+installButton()+'<button class="btn btn-line btn-small" data-do="activation-cancel" type="button">Voltar ao login</button></section></div>';
 }
+function officeInvitationLogin(){
+ const message=notice?'<div class="error" style="display:block;margin-bottom:15px">'+esc(notice)+'</div>':"";
+ const form=officeActivationInfo?
+  '<h2>Crie sua senha</h2><p>'+esc(officeActivationInfo.officeName)+' · '+esc(officeActivationInfo.email)+'</p>'+
+  '<form id="officeActivationPassword"><div class="form-field"><label for="officeActivatePass">Nova senha</label><input id="officeActivatePass" class="input" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>'+
+  '<div class="form-field"><label for="officeActivateRepeat">Confirme a senha</label><input id="officeActivateRepeat" class="input" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>'+
+  '<p class="subtle">Use 12 caracteres ou mais, com letras e números.</p><button class="btn btn-dark login-action" type="submit" '+(busy?"disabled":"")+'>Criar minha senha e entrar</button></form>':
+  '<h2>Ativar acesso do escritório</h2><p class="subtle">Informe o e-mail cadastrado pela GAV.</p><form id="officeActivationIdentify"><div class="form-field"><label for="officeActivateEmail">E-mail de acesso</label><input id="officeActivateEmail" class="input" type="email" autocomplete="username" required></div>'+
+  '<button class="btn btn-dark login-action" type="submit" '+(busy?"disabled":"")+'>Continuar</button></form>';
+ return '<div class="login-wrap"><section class="login-brand"><div>'+brand()+'</div><div><div class="gold-line"></div><div class="gav-lion-login"><img src="'+lion+'" alt="Símbolo GAV"></div><h1>Acesso do escritório</h1><p>Documentos organizados e acesso individual protegido.</p></div></section>'+
+ '<section class="login-panel"><div class="eyebrow">GAV · ATIVAÇÃO DE ESCRITÓRIO</div>'+message+form+
+ '<p class="subtle">Convite individual, de uso único.</p><button class="btn btn-line btn-small" type="button" data-do="office-activation-cancel">Voltar ao login</button></section></div>';
+}
+function clearOfficeActivation(){
+ officeActivationToken="";officeActivationInfo=null;
+ try{sessionStorage.removeItem("gav-office-activation-token")}catch(_e){}
+}
+async function identifyOfficeActivation(e){
+ e.preventDefault();
+ const email=String(app.querySelector("#officeActivateEmail")?.value||"").trim().toLowerCase();
+ if(!officeActivationToken||!email)return;
+ await run(async()=>{officeActivationInfo=await publicActivation("inspectOffice",{token:officeActivationToken,email});});
+}
+async function finishOfficeActivation(e){
+ e.preventDefault();
+ if(!officeActivationToken||!officeActivationInfo)return;
+ const password=app.querySelector("#officeActivatePass")?.value||"",again=app.querySelector("#officeActivateRepeat")?.value||"";
+ if(password!==again||password.length<12||!/[A-Za-z]/.test(password)||!/[0-9]/.test(password)){notice="As senhas devem conferir e ter pelo menos 12 caracteres, com letras e números.";render();return;}
+ const email=officeActivationInfo.email;
+ await run(async()=>{
+  await publicActivation("activateOffice",{token:officeActivationToken,email,password});
+  clearOfficeActivation();
+  const {error}=await sb.auth.signInWithPassword({email,password});
+  if(error){role="";throw Error("Senha criada. Entre no acesso dos escritórios com seu e-mail e senha.");}
+  role="";selected="";view="home";await bootstrap();
+ });
+}
 function login(){
+ if(officeActivationToken)return officeInvitationLogin();
  if(activationToken)return invitationLogin();
  return `<div class="login-wrap"><section class="login-brand"><div>${brand()}</div><div><div class="gold-line"></div><div class="gav-lion-login"><img src="${lion}" alt="Símbolo GAV"></div><h1>Seus documentos.<br>Em um só lugar.</h1><p>Documentos originais organizados por empresa, competência e categoria, com acesso individual e protegido.</p></div><span class="login-foot">Compromisso, organização e responsabilidade.</span></section><section class="login-panel"><div class="eyebrow">GAV COMPARTILHAR DOCS · PORTAL SEGURO</div><h2>Bem-vindo!</h2>${notice?`<div class="error" style="display:block;margin-bottom:15px">${esc(notice)}</div>`:""}<p class="subtle">Entre com o CNPJ e a senha que você cadastrou.</p><form id="clientLogin"><div class="form-field"><label for="cnpj">CNPJ da empresa</label><input id="cnpj" class="input" placeholder="00.000.000/0000-00" autocomplete="username" required></div><div class="form-field"><label for="pwd">Senha</label><input id="pwd" class="input" type="password" autocomplete="current-password" required></div><button class="btn btn-dark login-action" type="submit">Acessar documentos</button></form><div style="margin-top:18px;border-top:1px solid #e3e3e3;padding-top:16px"><details><summary style="cursor:pointer;font-weight:750">Acesso dos escritórios · TTM / DS Contábil</summary><form id="officeLogin" style="margin-top:14px"><div class="form-field"><label for="officeLoginEmail">E-mail do usuário</label><input class="input" id="officeLoginEmail" type="email" autocomplete="username" required></div><div class="form-field"><label for="officeLoginPass">Senha</label><input class="input" id="officeLoginPass" type="password" autocomplete="current-password" required></div><button type="submit" class="btn btn-dark">Entrar no escritório</button></form></details></div><div style="margin-top:22px;border-top:1px solid #e3e3e3;padding-top:20px"><div class="subtle" style="font-size:12px;margin-bottom:10px">Acesso da administração GAV</div><button class="btn btn-line" data-do="google" ${busy?"disabled":""}>Entrar com Google · Administrador</button></div><p class="subtle" style="font-size:11px;margin-top:22px">Sua empresa precisa estar autorizada. No primeiro acesso, use o convite individual enviado pela GAV no WhatsApp. <button class="btn btn-line btn-small" data-do="activation-help" type="button">Primeiro acesso: criar minha senha</button> Para recuperar a senha, solicite à GAV.</p>${installButton()}</section></div>`;
 }
@@ -972,7 +1019,7 @@ async function downloadPdf(id){
  }
 }
 function render(){
- app.innerHTML=role?shell():login();
+ app.innerHTML=officeActivationToken?officeInvitationLogin():role?shell():login();
  if(view==="allocations"&&canUseAllocations())allocations?.attach(app);
  if(view==="experience"&&canUseExperience())experience?.attach(app);
  if(view==="fs12"&&canUseFs12())activeFs12().attach(app);
@@ -1017,6 +1064,8 @@ function render(){
  });
  app.querySelector("#clientLogin")?.addEventListener("submit",loginClient);
  app.querySelector("#officeLogin")?.addEventListener("submit",loginOffice);
+ app.querySelector("#officeActivationIdentify")?.addEventListener("submit",identifyOfficeActivation);
+ app.querySelector("#officeActivationPassword")?.addEventListener("submit",finishOfficeActivation);
  app.querySelector("#officePasswordForm")?.addEventListener("submit",saveOfficePassword);
  app.querySelector("#companyEditorForm")?.addEventListener("submit",saveCompanyEditor);
  for(const [field,key] of [["companyCnpj","cnpj"],["companyLegalName","legalName"],["companyCode","code"]]){
@@ -1228,6 +1277,7 @@ async function google({renewDrive=false}={}){
 
 async function handle(e){
  const a=e.currentTarget.dataset.do,v=e.currentTarget.dataset.val;
+ if(a==="office-activation-cancel"){clearOfficeActivation();notice="";await bootstrap();return;}
   if(a==="copy-process-cnpj"){
    if(!adminView()||view!=="processing")return;
    const digits=String(v||"").replace(/\D/g,"");
@@ -1580,4 +1630,4 @@ setInterval(()=>{if(!document.hidden)void syncPilot()},15*60*1000);
 setInterval(()=>{void refreshCompanyFoldersInView()},60*1000);
 sb.auth.onAuthStateChange((event,s)=>{if(event==="TOKEN_REFRESHED"&&s)session=s;if(event==="SIGNED_OUT"){resetSelection();pilotTestCredential=null;previewAsClient=false;clientDocs=[];clearPdfCache();role="";session=null;render()}});
 void checkPortalUpdate();
-await bootstrap();
+if(officeActivationToken)render();else await bootstrap();

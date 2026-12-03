@@ -1,5 +1,5 @@
 {
-  "version": "0.13.49",
-  "release": "2026-12-01",
-  "notes": "FS12: prévia do cliente respeita a liberação individual e consulta somente a empresa selecionada, sem gravações. Corrigida a consulta do login de cliente sem escritório. Mantida a fórmula personalizada PGDAS-D."
+  "version": "0.13.50",
+  "release": "2026-12-03",
+  "notes": "Usuários dos escritórios: cadastro e convite individual de uso único; WhatsApp e copiar convite; criação de senha pelo titular; manutenção de acessos existentes."
 }

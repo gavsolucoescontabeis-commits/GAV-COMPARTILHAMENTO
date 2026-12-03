@@ -21,6 +21,36 @@ async function findClient(email:string){
  }
  return null;
 }
+async function officeActivation(b:any){
+ const action=String(b.action||""),token=String(b.token||""),email=String(b.email||"").trim().toLowerCase();
+ if(!/^[a-f0-9]{64}$/.test(token)||email.length>254||!email.includes("@"))fail("Convite inválido ou expirado.",403);
+ const hash=await tokenHash(token);
+ const invite=check(await db.from("gav_office_users").select("user_id,office_id,email,invite_expires_at")
+  .eq("invite_token_hash",hash).eq("email",email).eq("active",true).eq("password_change_required",true)
+  .gt("invite_expires_at",new Date().toISOString()).maybeSingle());
+ if(!invite)fail("Convite inválido, expirado ou já utilizado. Solicite outro à GAV.",410);
+ const office=check(await db.from("gav_offices").select("id,code,display_name").eq("id",invite.office_id).maybeSingle());
+ if(!office||!["TTM","DS CONTÁBIL"].includes(office.code))fail("Acesso não autorizado.",403);
+ const current=await db.auth.admin.getUserById(invite.user_id);
+ const user=current.data?.user;
+ if(current.error||!user||user.email?.toLowerCase()!==email||user.app_metadata?.gav_account_kind!=="office"||
+  user.app_metadata?.gav_password_change_required!==true)fail("Cadastro não está aguardando ativação.",409);
+ if(action==="inspectOffice")return reply({ok:true,email,officeName:office.display_name,expiresAt:invite.invite_expires_at});
+ const password=String(b.password||"");
+ if(password.length<12||password.length>128||!/[A-Za-z]/.test(password)||!/[0-9]/.test(password))
+  fail("Use uma senha de 12 a 128 caracteres, com letras e números.",400);
+ const consumed=check(await db.from("gav_office_users").update({invite_token_hash:null,invite_expires_at:null})
+  .eq("user_id",invite.user_id).eq("invite_token_hash",hash).eq("active",true).eq("password_change_required",true)
+  .gt("invite_expires_at",new Date().toISOString()).select("user_id"));
+ if(consumed.length!==1)fail("Este convite já foi utilizado.",410);
+ const changed=await db.auth.admin.updateUserById(invite.user_id,{password,
+  app_metadata:{...user.app_metadata,gav_password_change_required:false,gav_password_changed_at:new Date().toISOString()}});
+ if(changed.error)fail("Não foi possível cadastrar a senha. Solicite novo convite à GAV.",502);
+ const completed=check(await db.from("gav_office_users").update({password_change_required:false,updated_at:new Date().toISOString()})
+  .eq("user_id",invite.user_id).eq("active",true).is("invite_token_hash",null).select("user_id"));
+ if(completed.length!==1)fail("Acesso alterado pela administração. Solicite novo convite.",409);
+ return reply({ok:true,activated:true});
+}
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  try{
@@ -28,6 +58,7 @@ Deno.serve(async(req:Request)=>{
   if(req.headers.get("origin")!==origin)fail("Origem não autorizada.",403);
   if(Number(req.headers.get("content-length")||0)>4096)fail("Solicitação muito grande.",413);
   const b=await req.json();
+  if(["inspectOffice","activateOffice"].includes(String(b.action||"")))return await officeActivation(b);
   const action=String(b.action||""),token=String(b.token||""),cnpj=String(b.cnpj||"").replace(/\D/g,"");
   if(!["inspect","activate"].includes(action)||!/^[0-9a-f]{64}$/.test(token)||!/^\d{14}$/.test(cnpj))fail("Convite inválido ou expirado.",403);
   const hash=await tokenHash(token);

@@ -18,6 +18,16 @@ function generatePassword(){
  const data=new Uint8Array(30);crypto.getRandomValues(data);
  return Array.from(data,x=>alphabet[x%alphabet.length]).join("");
 }
+const hex=(bytes:Uint8Array)=>Array.from(bytes,v=>v.toString(16).padStart(2,"0")).join("");
+async function issueInvite(uid:string,email:string){
+ const token=hex(crypto.getRandomValues(new Uint8Array(32)));
+ const hash=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))));
+ const expiresAt=new Date(Date.now()+7*24*60*60*1000).toISOString();
+ const saved=ok(await db.from("gav_office_users").update({invite_token_hash:hash,invite_expires_at:expiresAt,updated_at:new Date().toISOString()})
+  .eq("user_id",uid).eq("active",true).eq("password_change_required",true).select("user_id"));
+ if(saved.length!==1)deny("O usuário precisa estar ativo e aguardando ativação.",409);
+ return {ok:true,email,inviteUrl:origin+"/GAV-COMPARTILHAMENTO/#convite-escritorio="+token,expiresAt};
+}
 async function existingUser(email:string){
  for(let p=1;p<=20;p++){
   const r=await db.auth.admin.listUsers({page:p,perPage:1000});
@@ -47,7 +57,7 @@ Deno.serve(async(req:Request)=>{
    const changed=await db.auth.admin.updateUserById(user.id,{password,
     app_metadata:{...user.app_metadata,gav_password_change_required:false,gav_password_changed_at:new Date().toISOString()}});
    if(changed.error)deny("Não foi possível alterar a senha.",502);
-   ok(await db.from("gav_office_users").update({password_change_required:false,updated_at:new Date().toISOString()})
+   ok(await db.from("gav_office_users").update({password_change_required:false,invite_token_hash:null,invite_expires_at:null,updated_at:new Date().toISOString()})
     .eq("user_id",user.id));
    return send({ok:true});
   }
@@ -82,7 +92,7 @@ Deno.serve(async(req:Request)=>{
     await db.auth.admin.deleteUser(uid);
     throw e;
    }
-   return send({ok:true,userId:uid,email,officeId,password,requiresChange:true});
+   return send({...await issueInvite(uid,email),userId:uid,officeId,requiresChange:true});
   }
   const uid=String(body.userId||"");
   if(!/^[a-f0-9-]{36}$/i.test(uid))deny("Usuário inválido.",400);
@@ -97,10 +107,10 @@ Deno.serve(async(req:Request)=>{
   }
   if(action==="setActive"){
    if(typeof body.active!=="boolean")deny("Status inválido.",400);
-   ok(await db.from("gav_office_users").update({active:body.active,updated_at:new Date().toISOString()}).eq("user_id",uid));
+   ok(await db.from("gav_office_users").update({active:body.active,...(!body.active?{invite_token_hash:null,invite_expires_at:null}:{}),updated_at:new Date().toISOString()}).eq("user_id",uid));
    return send({ok:true,active:body.active});
   }
-  if(action==="resetPassword"){
+  if(action==="resetPassword"||action==="issueInvite"){
    if(!row.active)deny("Reative o usuário antes de renovar a senha.",409);
    const current=await db.auth.admin.getUserById(uid);
    if(current.error||!current.data.user||current.data.user.app_metadata?.gav_account_kind!=="office")
@@ -109,8 +119,8 @@ Deno.serve(async(req:Request)=>{
    const changed=await db.auth.admin.updateUserById(uid,{password,
     app_metadata:{...current.data.user.app_metadata,gav_password_change_required:true,gav_password_issued_at:new Date().toISOString()}});
    if(changed.error)deny("Não foi possível renovar o acesso.",502);
-   ok(await db.from("gav_office_users").update({password_change_required:true,updated_at:new Date().toISOString()}).eq("user_id",uid));
-   return send({ok:true,email:row.email,password,requiresChange:true});
+   ok(await db.from("gav_office_users").update({password_change_required:true,invite_token_hash:null,invite_expires_at:null,updated_at:new Date().toISOString()}).eq("user_id",uid));
+   return send(action==="issueInvite"?await issueInvite(uid,row.email):{ok:true,email:row.email,password,requiresChange:true});
   }
   deny("Ação não permitida.",400);
  }catch(e:any){return send({error:String(e?.message||"Falha de autorização.")},e?.status||500);}
