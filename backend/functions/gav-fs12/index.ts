@@ -35,7 +35,7 @@ function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"fgtsDetail"|"dctf"|null
  const dated=name.match(/\b(0[1-9]|1[0-2])(20\d{2})\b/);
  if(dated&&(Number(dated[1])!==doc.month||Number(dated[2])!==doc.year))return null;
  if(/\b(DARF|GPS)\b/.test(name)&&(/\b(INSS|DCTF|DCTFWEB|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name)||/^DARF \d{6} PDF$/.test(name)))return "darf";
- if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO ?(?:DE )?(?:CREDITOS|DEBITOS)|TOTAL CONTRIB)\b/.test(name))return "dctf";
+ if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO ?(?:DE )?(?:CREDITOS|DEBITOS)|TOTAL CONTRIB)\b|\bDECLARACAO ?COMPLETA ?DCTF ?WEB\b/.test(name))return "dctf";
  if(/\b(DARF|GPS)\b/.test(name)&&
    /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
  // Detalhamento da guia FGTS Digital permite distinguir tipo 11 (mensal)

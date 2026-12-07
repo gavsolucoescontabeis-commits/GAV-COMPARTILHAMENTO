@@ -1,5 +1,5 @@
 {
-  "version": "0.13.52",
+  "version": "0.13.53",
   "release": "2026-12-07",
   "notes": "FS12: apuração corrente automática e janela móvel de 12 competências; declaração completa DCTFWeb prioritária, resumo e DARF complementares."
 }

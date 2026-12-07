@@ -9,3 +9,7 @@ const lines=["RELATÓRIO DA DECLARAÇÃO COMPLETA - DCTFWeb","Período apuraçã
 for(const input of [lines,lines.join(" ").split(/\\s+/)]){const r=parseCppDctfComplete([{lines:input}],{year:2026,month:8});assert.equal(r.status,"OK");assert.equal(r.totals.cppTotalCents,165831);}
 assert.equal(parseCppDctfComplete([{lines}],{year:2026,month:7}).status,"NO_TOTAL");
 console.log("FS12: períodos móveis e declaração completa OK");
+
+const kindSrc=src.slice(src.indexOf("function normalize("),src.indexOf("// Classify annual documents")).replace(/:unknown\b|:any\b/g,"").replace(/\):(?:"[^"]+"\|)*null\{/g,"){");
+const kind=new Function(kindSrc+"\nreturn kind;")();
+for(const file_name of ["DeclaracaoCompletaDCTFWEB 102026.pdf","DeclaracaoCompleta_DCTFWEB 102026.pdf","DeclaracaoCompleta_DCTF WEB 102026.pdf","ResumoDebitos_1022026.pdf"])assert.equal(kind({file_name,mime_type:"application/pdf",category:"FOLHA",year:2026,month:10,relative_path:"102026"}),"dctf");
