@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.55";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.56";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -22,7 +22,7 @@ export function fs12PendingReasons(m,fields){
   const totals=annual?ex.cpp_13_totals:ex.cpp_darf_totals,status=annual?ex.cpp_13_status:ex.cpp_darf_status;
   if(["OK","PARTIAL"].includes(status)&&valid(totals?.[field]))return;
   const docs=annual?[...(d.annual13Dctf||[]),...(d.annual13FiscalReceipt||[]),...(d.annual13Darf||[])]:[...(d.dctf||[]),...(d.darf||[])];
-  add((annual?"annual:":"monthly:")+field,label+(annual?" do 13º":" mensal"),status,annual?ex.cpp_13_reason:ex.cpp_darf_reason,docs,"Conferir declaração completa, resumo de débitos, recibo DCTFWeb e DARF "+(annual?"do 13º.":"do mês."));
+  add((annual?"annual:":"monthly:")+field,label+(annual?" do 13º":" mensal"),status,annual?ex.cpp_13_reason:ex.cpp_darf_reason,docs,"Conferir a composição do DARF "+(annual?"do 13º.":"do mês.")+" Se não for suficiente, usar declaração completa, resumo ou recibo DCTFWeb, quando disponíveis.");
  };
  for(const field of fields||[]){
   if(field==="VENCIMENTOS"||field==="TOTAL_VENCIMENTOS")salary("vencimentosCents","Vencimentos mensais");
@@ -190,7 +190,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving||preview()?'disabled':'')+'>Salvar fórmula</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="reset-formula">Padrão</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="cancel-formula">Fechar</button></div>'+
-    '<p class="fs12-note">Fórmula de apoio: CPP e RAT vêm prioritariamente do débito apurado na declaração completa ou resumo DCTFWeb; DARF é fonte complementar. A origem está na dica da célula. Os valores não comprovam pagamento.</p></div>';
+    '<p class="fs12-note">Fórmula de apoio: DARF completo é suficiente para CPP/RAT da guia. Quando disponível, a DCTFWeb complementa com o débito apurado antes das compensações. A origem está na dica da célula. Os valores não comprovam pagamento.</p></div>';
   }
   if(error)html+='<div class="fs12-warning" role="alert">'+esc(error)+'</div>';
   if(pop)html+='<div class="fs12-workspace" role="status"><strong>Leitura automática:</strong> '+esc(pop.message)+
@@ -374,7 +374,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(!admin&&ex[prefix+"_document_id"]&&!saved&&status==="OK")return false;
    const reason=annual?ex.cpp_13_reason:ex.cpp_darf_reason;
    const newerDeclaration=dctfDocs(annual).some(x=>Date.parse(x.modifiedAt||"")>Date.parse(ex.updated_at||""));
-   const preferDeclaration=dctfDocs(annual).length>0&&(!/Declaração completa DCTFWeb|DCTFWeb: débito original/.test(reason||"")||(annual&&!String(reason||"").includes("[anual v7]")));
+   const preferDeclaration=dctfDocs(annual).length>0&&(!/Declaração completa DCTFWeb|DCTFWeb: débito original|DARF: composição integral reconciliada/.test(reason||"")||(annual&&!String(reason||"").includes("[anual v7]")&&!String(reason||"").includes("DARF: composição integral reconciliada")));
    return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved)||preferDeclaration||newerDeclaration)||
     (!docs.length&&!!ex[prefix+"_document_id"]&&admin);
   }
@@ -584,13 +584,20 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
         }catch(e){if(isDriveFailure(e))throw e;}
        }
       }
-      return {id:chosen.id,status:chosen.status,totals:chosen.totals,reason:chosen.reason+(annual?" [anual v7]":"")+(chosen.transmission?" Transmissão "+chosen.transmission: "")};
+      const selected={id:chosen.id,status:chosen.status,totals:chosen.totals,reason:chosen.reason+(annual?" [anual v7]":"")+(chosen.transmission?" Transmissão "+chosen.transmission: "")};
+      if(chosen.status==="OK")return selected;
+      best=selected;
      }
      for(const doc of order(docs)){
       try{
-       const result=parseCppDarf(await readPages(doc.id,"darf",targetCompany),expected);
-       if(result.status==="OK")return {id:doc.id,...result};
-       if(result.status==="PARTIAL"||best.status==="NO_FILE")best={id:doc.id,...result};
+       const pages=await readPages(doc.id,"darf",targetCompany);
+       const result=parseCppDarf(pages,expected);
+       if(result.status==="OK"){
+        // Do not discard known, different assessed amounts from a partially read declaration.
+        const conflict=parsed.length&&["cppEmpresaCents","cppRatCents"].some(k=>Number.isSafeInteger(best.totals?.[k])&&best.totals[k]!==result.totals[k]);
+        if(!conflict)return {id:doc.id,...result};
+        best.reason+=" DARF localizado, mas principal da guia difere dos débitos apurados identificados.";
+       }else if((result.status==="PARTIAL"&&!parsed.length)||best.status==="NO_FILE")best={id:doc.id,...result};
       }catch(e){if(isDriveFailure(e))throw e;if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
      }
      return best;

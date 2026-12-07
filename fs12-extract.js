@@ -254,7 +254,49 @@ export function parseFolha13(pages,expectedYear){
  * Ignora 1082 (segurado empregado), outras entidades/terceiros e encargos
  * financeiros. Nunca inventa RAT nem deduz FAP a partir da base da folha.
  */
+
+// A guide can be complete without 1138/1646, especially Simples companies.
+// Zero here means no principal of that code on this DARF, not zero assessed debt.
+export function parseCompleteDarf(pages,expected={}){
+ const lines=(pages||[]).flatMap(p=>p.lines||[]).map(normalize).filter(Boolean);
+ const text=lines.join(" "),y=Number(expected.year),m=Number(expected.month);
+ const fail=()=>null;
+ if(!Number.isInteger(y)||!Number.isInteger(m)||m<1||m>13)return fail();
+ if(!/\bCOMPOSICAO DO DOCUMENTO DE ARRECADACAO\b/.test(text)||!/\bCODIGO DENOMINACAO PRINCIPAL MULTA JUROS TOTAL\b/.test(text))return fail();
+ const start=lines.findIndex(l=>/\bCOMPOSICAO DO DOCUMENTO DE ARRECADACAO\b/.test(l));
+ const end=lines.findIndex((l,j)=>j>start&&/^TOTAIS\b/.test(l));
+ if(start<0||end<=start)return fail();
+ const body=lines.slice(start+1,end);
+ const hits=body.map((l,j)=>({j,match:l.match(/^(\d{4})\s+[A-Z]/)})).filter(z=>z.match);
+ if(!hits.length)return fail();
+ // Exact per-row competency is required; no inference from folder or filename.
+ const period=m===13?String(y):"0?"+m+"\\s*/\\s*"+y;
+ const pa=new RegExp("\\bPA\\s*:\\s*"+period+"\\b");
+ let principal=0,charges=0,total=0,employer=0,rat=0;
+ const components=new Set();
+ for(let k=0;k<hits.length;k++){
+  const hit=hits[k],code=hit.match[1],chunk=body.slice(hit.j,hits[k+1]?.j??body.length);
+  const at=chunk.findIndex(l=>/^(?:\d{2}\s+[A-Z]|PA\s*:)/.test(l));
+  if(at<0||!pa.test(chunk.join(" ")))return fail();
+  const nums=amounts(chunk.slice(0,at).join(" "));
+  if(nums.length<2||nums.length>4||nums.slice(0,-1).reduce((a,b)=>a+b,0)!==nums.at(-1))return fail();
+  const sub=chunk.find(l=>/^\d{2}\s+[A-Z]/.test(l))?.slice(0,2)||"";
+  if(!sub||components.has(code+"-"+sub))return fail();
+  components.add(code+"-"+sub);
+  principal+=nums[0];total+=nums.at(-1);charges+=nums.at(-1)-nums[0];
+  if(code==="1138")employer+=nums[0];
+  if(code==="1646")rat+=nums[0];
+ }
+ const totals=amounts(lines[end]);
+ if(totals.length<2||totals.length>4||totals[0]!==principal||totals.at(-1)!==total||totals.slice(1,-1).reduce((a,b)=>a+b,0)!==charges||principal+charges!==total)return fail();
+ if(!Number.isSafeInteger(total))return fail();
+ return {status:"OK",totals:{cppEmpresaCents:employer,cppRatCents:rat,cppTotalCents:employer+rat},
+ reason:"DARF: composição integral reconciliada com os totais da guia. Principal dos códigos 1138 e 1646; código ausente = zero nesta guia. INSS segurados, CPRB e encargos excluídos. Não comprova pagamento nem ausência de débitos compensados."};
+}
+
 export function parseCppDarf(pages,expected={}) {
+ const verified=parseCompleteDarf(pages,expected);
+ if(verified)return verified;
  const raw=(pages||[]).flatMap(p=>p.lines||[]).map(x=>String(x||""));
  const norm=normalize(raw.join(" "));
  const year=Number(expected.year),month=Number(expected.month);
@@ -307,8 +349,8 @@ export function parseCppDarf(pages,expected={}) {
  const totals={cppEmpresaCents:employer,cppRatCents:rat,cppTotalCents:total};
  return {status:total!==null?"OK":(employer!==null||rat!==null?"PARTIAL":"NO_TOTAL"),
   totals,reason:total!==null?
-   "CPP apurada do DARF: principal 1138 (empresa) + 1646 (RAT ajustado). INSS do trabalhador e terceiros excluídos; emissão não comprova pagamento.":
-   "DARF sem ambos os códigos 1138 e 1646 identificados; não presumir alíquota ou RAT zero."};
+   "CPP do DARF: principal 1138 (empresa) + 1646 (RAT ajustado). INSS do trabalhador e terceiros excluídos; emissão não comprova pagamento nem débito original.":
+   "DARF sem composição integral reconciliada e sem ambos os códigos 1138 e 1646 identificados. Conferir a composição da guia; DCTFWeb é complementar."};
 }
 
 export function parseCppDctf(pages,expected={}){

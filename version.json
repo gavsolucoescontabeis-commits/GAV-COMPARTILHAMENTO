@@ -1,5 +1,5 @@
 {
-  "version": "0.13.55",
+  "version": "0.13.56",
   "release": "2026-12-07",
-  "notes": "FS12: motivo visível de cada valor parcial e pendência do PGDAS-D, com indicação do documento e ação corretiva por competência."
+  "notes": "FS12: DARF completo suficiente sem DCTFWeb, composição reconciliada e códigos ausentes restritos à guia; fallback fiscal e diagnósticos."
 }
