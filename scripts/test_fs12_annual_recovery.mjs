@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {parseCppDctfComplete,confirmCppAbsence,parseRecibos13} from "../fs12-extract.js";
+const src=readFileSync(new URL("../backend/functions/gav-fs12/index.ts",import.meta.url),"utf8");
+const klass=src.slice(src.indexOf("function normalize("),src.indexOf("async function authorized")).replace(/:unknown\b|:any\b/g,"").replace(/\):(?:"[^"]+"\|)*null\{/g,"){");
+const kind=new Function(klass+"\nreturn annualKind;")();
+for(const [file_name,month,want] of [["RELATÓRIO 2ª PARC 13º 2025.pdf",13,"annual13Report"],["RELATÓRIO FOLHA 1325.pdf",11,"annual13Report"],["RELATÓRIO FOLHA 13ª2025.pdf",13,"annual13Report"],["RELATÓRIO DÉCIMO TERCEIRO 2025.pdf",10,"annual13Report"],["RELATÓRIO TREZE 2025.pdf",10,"annual13Report"],["RELATÓRIOS 132025.pdf",11,"annual13Report"],["RELATÓRIO FOLHA 1 1325.pdf",11,null],["RELATÓRIO 1ª PARC 13º SALARIO.pdf",13,null],["RECIBOS 2ª PARC 132025.pdf",13,"annual13Receipt"],["DeclaracaoCompleta_DCTFWEB 13º 2025.pdf",11,"annual13Dctf"],["Recibo_DCTF WEB 13º2025.pdf",11,"annual13FiscalReceipt"],["DARF INSS 132025.pdf",11,"annual13Darf"]])assert.equal(kind({file_name,month,year:2025,mime_type:"application/pdf",relative_path:"X2025/112025/ret"}),want);
+const d=[{lines:["RELATÓRIO DA DECLARAÇÃO COMPLETA - DCTFWeb","Período apuração 2025 Número do Recibo 50000434982123","Transmissão 30/01/2026 06:15:43","Código da Receita 1646-21","Período Apuração Débito 2025","Débito Apurado 129,93","Código da Receita 1082-21","Período Apuração Débito 2025","Débito Apurado 326,79"]}];
+const r=[{lines:["Recibo de Entrega da DCTFWeb","Período de apuração 2025","Contribuição Previdenciária Patronal R$ 129,93 R$ 129,93","TOTAL R$ 456,72 R$ 456,72","Nº do recibo de entrega 0000050000434982123"]}];
+const e={year:2025,month:13};const partial=parseCppDctfComplete(d,e);assert.equal(partial.status,"PARTIAL");assert.deepEqual(confirmCppAbsence(d,r,e,partial).totals,{cppEmpresaCents:0,cppRatCents:12993,cppTotalCents:12993});assert.equal(confirmCppAbsence(d,[{lines:r[0].lines.map(s=>s.replace("0000050000434982123","0000050000434982111"))}],e,partial).status,"PARTIAL");
+console.log("FS12 annual recovery: names, matching protocol, zero only with proof");

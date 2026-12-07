@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,groupPdfTextItems} from "./fs12-extract.js?v=0.13.53";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.54";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -168,18 +168,20 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     const pgdasTitle=calculated.status==="missing"?
      "Sem dados: "+calculated.missing.join(", "):
      calculated.status==="error"?calculated.error:"Total da fórmula configurada";
+    const partial=(total,...known)=>total!==null?money(total):known.some(Number.isSafeInteger)?money(known.filter(Number.isSafeInteger).reduce((a,b)=>a+b,0))+'<small style="display:block;white-space:normal">Parcial</small>':"—";
+    const ex=m.extraction||{};
     html+='<tr><td><strong>'+comp(m)+'</strong></td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
      '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
-     '<td>'+money(v.vDoc)+'</td>'+
+     '<td title="'+esc(ex.decimo13_reason||"")+'">'+partial(v.vDoc,v.v,v.v13)+'</td>'+
      '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td>'+
      '<td>'+money(v.fgtsMensal)+'</td><td>'+money(v.fgts13)+'</td><td title="'+esc(Number.isSafeInteger(m.extraction?.fgts_totals?.fgtsEncargosCents)?"Encargos da guia: "+money(m.extraction.fgts_totals.fgtsEncargosCents)+" · Valor total do FGTS na guia emitida":"Valor total do FGTS na guia emitida")+'">'+money(v.fgtsGuide)+'</td>'+
      '<td title="'+esc([m.extraction?.cpp_darf_reason,m.extraction?.cpp_13_reason].filter(Boolean).join(" | "))+
-      '">'+money(v.cppEmployer)+'</td>'+
-     '<td title="RAT ajustado — código 1646">'+money(v.cppRat)+'</td>'+
+      '">'+partial(v.cppEmployer,ex.cpp_darf_totals?.cppEmpresaCents,ex.cpp_13_totals?.cppEmpresaCents)+'</td>'+
+     '<td title="RAT ajustado — código 1646">'+partial(v.cppRat,ex.cpp_darf_totals?.cppRatCents,ex.cpp_13_totals?.cppRatCents)+'</td>'+
      '<td title="CPP de 13º já incluída no total">'+(m.month===12?money(v.cpp13):"—")+'</td>'+
-     '<td>'+money(v.cppTotal)+'</td>'+
+     '<td>'+partial(v.cppTotal,ex.cpp_darf_totals?.cppTotalCents,ex.cpp_13_totals?.cppTotalCents)+'</td>'+
      '<td class="fs12-pgdas" title="'+esc(pgdasTitle)+'">'+
       (calculated.status==="ok"?money(calculated.cents):calculated.status==="missing"?"Pendente":"Revisar")+'</td></tr>';
    }
@@ -306,15 +308,17 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(!admin&&ex[prefix+"_document_id"]&&!saved&&status==="OK")return false;
    const reason=annual?ex.cpp_13_reason:ex.cpp_darf_reason;
    const newerDeclaration=dctfDocs(annual).some(x=>String(x.modifiedAt||"")>String(ex[prefix+"_modified_at"]||""));
-   const preferDeclaration=dctfDocs(annual).length>0&&!/Declaração completa DCTFWeb|DCTFWeb: débito original/.test(reason||"");
+   const preferDeclaration=dctfDocs(annual).length>0&&(!/Declaração completa DCTFWeb|DCTFWeb: débito original/.test(reason||"")||(annual&&!String(reason||"").includes("[anual v7]")));
    return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved)||preferDeclaration||newerDeclaration)||
     (!docs.length&&!!ex[prefix+"_document_id"]&&admin);
   }
   if(type==="annual"){
    if(m.month!==12)return false;
-   const docs=d.annual13Report||[],saved=docs.find(x=>x.id===ex.decimo13_document_id);
+   const docs=[...(d.annual13Report||[]),...(d.annual13Receipt||[])],saved=docs.find(x=>x.id===ex.decimo13_document_id);
    if(!admin&&ex.decimo13_document_id&&!saved)return false;
-   return !!docs.length&&(ex.decimo13_status!=="OK"||!saved||changed(ex.decimo13_document_id,ex.decimo13_modified_at,saved))||
+   const needRevision=!String(ex.decimo13_reason||"").includes("[anual v7]");
+   const newer=docs.some(x=>String(x.modifiedAt||"")>String(ex.updated_at||""));
+   return !!docs.length&&(ex.decimo13_status!=="OK"||!saved||changed(ex.decimo13_document_id,ex.decimo13_modified_at,saved)||needRevision||newer)||
     (!docs.length&&!!ex.decimo13_document_id&&admin);
   }
   return false;
@@ -479,24 +483,49 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      const fiscal=annual?m.documents?.annual13Dctf||[]:m.documents?.dctf||[];
      const order=list=>[...list].sort((a,b)=>String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
      const complete=order(fiscal.filter(isComplete)),summaries=order(fiscal.filter(isSummary));
+     const expected={year:m.year,month:annual?13:m.month};
+     const parsed=[];
      let best={id:null,status:"NO_FILE",totals:{},reason:"Documento previdenciário não localizado."};
-     for(const [list,parser] of [[complete,parseCppDctfComplete],[summaries,parseCppDctf],[docs,parseCppDarf]]){
+     for(const [list,parser] of [[complete,parseCppDctfComplete],[summaries,parseCppDctf]]){
       for(const doc of list){
        try{
-        const pages=await readPages(doc.id,parser===parseCppDarf?"darf":"dctf",targetCompany);
-        const expected={year:m.year,month:annual?13:m.month};
-        let result=parser(pages,expected);
+        const pages=await readPages(doc.id,"dctf",targetCompany);
+        let used=pages,result=parser(pages,expected);
         if(parser===parseCppDctfComplete&&result.status!=="OK"){
-         const alt=parser(pages.map(p=>({...p,lines:p.stream||p.lines})),expected);
-         if(alt.status==="OK"||(result.status==="NO_TOTAL"&&alt.status==="PARTIAL"))result=alt;
+         const altPages=pages.map(p=>({...p,lines:p.stream||p.lines}));
+         const alt=parser(altPages,expected);
+         if(alt.status==="OK"||(result.status==="NO_TOTAL"&&alt.status==="PARTIAL")){used=altPages;result=alt;}
         }
-        if(result.status==="OK")return {id:doc.id,...result};
-        if(result.status==="PARTIAL"||best.status==="NO_FILE")best={id:doc.id,...result};
-       }catch(e){
-        if(isDriveFailure(e))throw e;
-        if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};
+        if(result.status==="OK"||result.status==="PARTIAL"){
+         const identity=dctfIdentity(used);
+         parsed.push({id:doc.id,...result,...identity,modifiedAt:doc.modifiedAt,complete:parser===parseCppDctfComplete,pages:used});
+        }else if(best.status==="NO_FILE")best={id:doc.id,...result};
+       }catch(e){if(isDriveFailure(e))throw e;if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
+      }
+     }
+     if(parsed.length){
+      parsed.sort((a,b)=>String(b.transmission||b.modifiedAt||"").localeCompare(String(a.transmission||a.modifiedAt||""))||Number(b.complete)-Number(a.complete));
+      const latest=parsed[0];
+      const same=parsed.filter(p=>latest.receipt&&p.receipt===latest.receipt);
+      let chosen=same.find(p=>p.complete&&p.status==="OK")||same.find(p=>p.status==="OK")||same.find(p=>p.complete)||latest;
+      if(annual&&chosen.status==="PARTIAL"&&chosen.complete){
+       for(const receipt of m.documents?.annual13FiscalReceipt||[]){
+        try{
+         const rp=await readPages(receipt.id,"dctf",targetCompany);
+         let confirmed=confirmCppAbsence(chosen.pages,rp,expected,chosen);
+         if(confirmed.status!=="OK")confirmed=confirmCppAbsence(chosen.pages,rp.map(p=>({...p,lines:p.stream||p.lines})),expected,chosen);
+         if(confirmed.status==="OK"){chosen=confirmed;break;}
+        }catch(e){if(isDriveFailure(e))throw e;}
        }
       }
+      return {id:chosen.id,status:chosen.status,totals:chosen.totals,reason:chosen.reason+(annual?" [anual v7]":"")+(chosen.transmission?" Transmissão "+chosen.transmission: "")};
+     }
+     for(const doc of order(docs)){
+      try{
+       const result=parseCppDarf(await readPages(doc.id,"darf",targetCompany),expected);
+       if(result.status==="OK")return {id:doc.id,...result};
+       if(result.status==="PARTIAL"||best.status==="NO_FILE")best={id:doc.id,...result};
+      }catch(e){if(isDriveFailure(e))throw e;if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
      }
      return best;
     };
@@ -505,12 +534,13 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      row.cppDarfDocumentId=result.id;row.cppDarfStatus=result.status;row.cppDarfTotals=result.totals;row.cppDarfReason=result.reason;
     }
     if(m.month===12&&(force||stale(m,"annual"))){
-     const docs=m.documents?.annual13Report||[];
+     const docs=[...(m.documents?.annual13Report||[]).map(d=>({...d,receipt:false})),...(m.documents?.annual13Receipt||[]).map(d=>({...d,receipt:true}))];
      let result={id:null,status:"NO_FILE",totals:{},reason:"Folha anual do 13º não localizada."};
      for(const doc of docs){
       try{
-       const read=parseFolha13(await readPages(doc.id,"report",targetCompany),m.year);
-       result={id:doc.id,...read};if(read.status==="OK")break;
+       const pages=await readPages(doc.id,doc.receipt?"receipt":"report",targetCompany);
+       const read=doc.receipt?parseRecibos13(pages,m.year):parseFolha13(pages,m.year);
+       result={id:doc.id,...read,reason:read.reason+" [anual v7]"};if(read.status==="OK")break;
       }catch(e){if(isDriveFailure(e))throw e;result={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
      }
      row.decimo13DocumentId=result.id;row.decimo13Status=result.status;row.decimo13Totals=result.totals;row.decimo13Reason=result.reason;

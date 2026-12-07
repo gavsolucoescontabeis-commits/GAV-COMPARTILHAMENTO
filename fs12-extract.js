@@ -369,3 +369,57 @@ export function parseCppDctfComplete(pages,expected={}){
  const a=sum("1138"),r=sum("1646");
  return {status:a!==null&&r!==null?"OK":a!==null||r!==null?"PARTIAL":"NO_TOTAL",totals:{cppEmpresaCents:a,cppRatCents:r,cppTotalCents:a!==null&&r!==null?a+r:null},reason:"Declaração completa DCTFWeb: débito apurado por código 1138 e 1646, antes das retenções; não comprova pagamento. CPRB excluída."};
 }
+
+/** Protocol and actual transmission, rather than a filename/copy timestamp. */
+export function dctfIdentity(pages){
+ const text=normalize((pages||[]).flatMap(p=>p.lines||[]).join(" "));
+ const number=text.match(/\b(?:NUMERO DO RECIBO|N[Oº°.]?\s*DO RECIBO DE ENTREGA)\s*:?\s*(\d{10,})\b/);
+ const when=text.match(/(?:TRANSMISSAO|SERPRO EM)\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}:\d{2}:\d{2})/);
+ return {receipt:number?number[1].replace(/^0+/,""):"",transmission:when?when[3]+"-"+when[2]+"-"+when[1]+"T"+when[4]:""};
+}
+/** A missing code is zero only if the full declaration and matching receipt prove the composition. */
+export function confirmCppAbsence(pages,receiptPages,expected,result){
+ if(result.status!=="PARTIAL"||Number(expected.month)!==13)return result;
+ const src=normalize((pages||[]).flatMap(p=>p.lines||[]).join(" "));
+ const rec=normalize((receiptPages||[]).flatMap(p=>p.lines||[]).join(" "));
+ const a=dctfIdentity(pages),b=dctfIdentity(receiptPages);
+ if(!a.receipt||a.receipt!==b.receipt||!/\bRECIBO DE ENTREGA\b/.test(rec))return result;
+ if(!new RegExp("\\bPERIODO DE APURACAO\\s+"+Number(expected.year)+"\\b").test(rec))return result;
+ const codes=[...src.matchAll(/\bCODIGO DA RECEITA\s*:?\s*(\d{4})\s*[-–]\s*(\d{2})\b/g)];
+ if(!codes.length||codes.some(m=>!["1082","1099","1138","1646"].includes(m[1])||m[2]!=="21"))return result;
+ const seen=new Set();let total=0,patronal=0;
+ for(let i=0;i<codes.length;i++){
+  const m=codes[i],key=m[1]+"-"+m[2];
+  if(seen.has(key))return result;seen.add(key);
+  const block=src.slice(m.index+m[0].length,codes[i+1]?.index??src.length);
+  const value=block.match(/\bDEBITO APURADO\s*:?\s*(?:R\$\s*)?(\d[\d.]*,\d{2})(?!\d)/);
+  const n=value?centsBR(value[1]):null;
+  if(n===null||!new RegExp("\\bPERIODO\\s+(?:DE\\s+)?APURACAO\\s+(?:DO\\s+)?DEBITO\\s+"+Number(expected.year)+"\\b").test(block))return result;
+  total+=n;if(["1138","1646"].includes(m[1]))patronal+=n;
+ }
+ const get=pattern=>{const m=rec.match(pattern);return m?centsBR(m[1]):null;};
+ const receiptPat=get(/\bCONTRIBUICAO PREVIDENCIARIA PATRONAL\s*(?:R\$\s*)?(\d[\d.]*,\d{2})/);
+ const receiptTotal=get(/\bTOTAL\s+(?:R\$\s*)?(\d[\d.]*,\d{2})\s*(?:R\$\s*)?\d[\d.]*,\d{2}/);
+ if(receiptPat!==patronal||receiptTotal!==total)return result;
+ const employer=result.totals.cppEmpresaCents??0,rat=result.totals.cppRatCents??0;
+ if(employer+rat!==patronal)return result;
+ return {...result,status:"OK",totals:{cppEmpresaCents:employer,cppRatCents:rat,cppTotalCents:patronal},reason:"Declaração completa DCTFWeb e recibo do mesmo protocolo "+a.receipt+" reconciliados: código ausente sem débito declarado (zero); valores apurados, não comprovam pagamento."};
+}
+/** Annual payroll receipt fallback: second installment only, deduplicate identical copies. */
+export function parseRecibos13(pages,year){
+ const src=normalize((pages||[]).flatMap(p=>p.lines||[]).join(" "));
+ const blocks=src.split(/\bRECIBO DE PAGAMENTO DE SALARIO\b/).slice(1);
+ const seen=new Map();
+ for(const block of blocks){
+  if(!new RegExp("\\b2\\s*[AªOº]?\\s*P\\s*/\\s*"+Number(year)+"\\b").test(block))continue;
+  const id=block.match(/\bNUM\s*\.?\s*RECIBO\s+([0-9.-]+)/)?.[1];
+  const item=block.match(/\b200\s+2\s*[AªOº]?\s*\.?\s*PARCELA\s+13\s*\.?\s*SALARIO\s+\d[\d.,]*\s+(\d[\d.]*,\d{2})/);
+  const total=block.match(/\bTOTAIS\s*:\s*(\d[\d.]*,\d{2})/);
+  if(!id||!item||!total)return {status:"NO_TOTAL",totals:{},reason:"Recibo anual sem evento/identificação ou total verificável."};
+  const n=centsBR(item[1]),t=centsBR(total[1]);
+  if(n===null||t!==n||seen.has(id)&&seen.get(id)!==n)return {status:"NO_TOTAL",totals:{},reason:"Recibos anuais conflitantes ou vencimentos adicionais."};
+  seen.set(id,n);
+ }
+ if(!seen.size)return {status:"NO_TOTAL",totals:{},reason:"Recibos da segunda parcela não encontrados."};
+ return {status:"OK",totals:{decimo13BrutoCents:[...seen.values()].reduce((a,b)=>a+b,0)},reason:"13º bruto dos recibos únicos da segunda parcela; cobertura restrita ao arquivo, confira se contém todos os empregados."};
+}
