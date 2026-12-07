@@ -100,6 +100,7 @@ assert.ok(december.includes("1.592,50"),"PGDAS padrão dezembro inclui 13º e CP
 assert.ok(total.includes("15.782,50"),"PGDAS dos 12 meses segue a fórmula");
 const compact=ui.match(/min-width:(\d+)px;table-layout:fixed/)?.[1];
 assert.ok(compact&&Number(compact)<=1300,"Diminuir a rolagem horizontal");
+assert.ok(ui.includes("tr.fs12-total td small{display:block;"),"Contagem de competências em linha separada para não sobrepor os totais");
 assert.ok(ui.includes("td:first-child{text-align:left;width:74px"),
  "Coluna Competência deve ficar compacta");
 assert.ok(total?.includes("<span>TOTAL</span><span>12 MESES</span>"),
