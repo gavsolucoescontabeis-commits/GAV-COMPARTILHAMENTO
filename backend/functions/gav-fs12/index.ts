@@ -38,19 +38,22 @@ function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"fgtsDetail"|"dctf"|null
  // Detalhamento da guia FGTS Digital permite distinguir tipo 11 (mensal)
  // e tipo 12 (13º). Não é a mesma coisa que a guia de recolhimento.
  if(doc.category==="FOLHA"&&/\bFGTS\b/.test(name)&&
-   /\b(RELATORIO|DETALHAMENTO|ANALITICO)\b/.test(name))
+   /\b(RELATORIOS?|DETALHAMENTO|ANALITICO)\b/.test(name))
    return "fgtsDetail";
- if(/\b(FGTS|GRF)\b/.test(name)&&!/\b(RELATORIO|EXTRATO|RESUMO|ANALITICO|RECIBO)\b/.test(name))return "fgts";
+ if(/\b(FGTS|GRF)\b/.test(name)&&!/\b(RELATORIOS?|EXTRATO|RESUMO|ANALITICO|RECIBOS?)\b/.test(name))return "fgts";
  // Recibos salariais devem corresponder ao mês do documento, nunca somar o
  // recibo de dezembro arquivado por engano na pasta de novembro.
- if(doc.category==="FOLHA"&&/\b(RECIBO|HOLERITE|CONTRACHEQUE)\b/.test(name)&&
-   !/\b(13|FERIAS|RESCISAO|ADIANTAMENTO|PARCELA|PARC)\b/.test(name)){
+ if(doc.category==="FOLHA"&&/\b(RECIBOS?|HOLERITES?|CONTRACHEQUES?)\b/.test(name)&&
+   !/\b(13|DECIMO TERCEIRO|FERIAS|RESCISAO|ADIANTAMENTO|PARCELA|PARC|VT|VA|VALE|TRANSPORTE|ALIMENTACAO|CERTIFICADOS?|INSS|DARF|ESOCIAL|E SOCIAL|IMPOSTO|TRIBUTO|WEB)\b/.test(name)){
   const match=name.match(/\b(0?[1-9]|1[0-2])(20\d{2})\b/);
   if(!match||(Number(match[1])===doc.month&&Number(match[2])===doc.year))return "receipt";
  }
  if(doc.category==="FOLHA"&&/\b(FOLHA)\b/.test(name)&&
-   /\b(RELATORIO|RESUMO|FECHAMENTO|TOTAL|FOLHA DE PAGAMENTO)\b/.test(name)&&
-   !/\b(RECIBO|DARF|FGTS|DCTF|ESOCIAL)\b/.test(name))return "report";
+   /\b(RELATORIOS?|RESUMO|FECHAMENTO|TOTAL|FOLHA DE PAGAMENTO)\b/.test(name)&&
+   !/\b(RECIBOS?|DARF|FGTS|DCTF|ESOCIAL|13|DECIMO TERCEIRO)\b/.test(name)){
+  const match=name.match(/\b(0[1-9]|1[0-2])(20\d{2})\b/);
+  if(!match||(Number(match[1])===doc.month&&Number(match[2])===doc.year))return "report";
+ }
  return null;
 }
 async function authorized(req:Request){
@@ -190,7 +193,7 @@ Deno.serve(async(req:Request)=>{
       const entry={id:doc.id,name:doc.file_name,year:doc.year,month:doc.month,modifiedAt:doc.drive_modified_at};
       if(manifest[target].additional13.length<30)manifest[target].additional13.push(entry);
       const name=normalize(doc.file_name);
-      if(/\bRELATORIO\b.*\bFOLHA\b/.test(name)&&
+      if(/\bRELATORIOS?\b.*\bFOLHA\b/.test(name)&&
         /\b13\b/.test(name)&&manifest[target].annual13Report.length<3)
        manifest[target].annual13Report.push(entry);
       if(/\bDARF\b.*\bINSS\b/.test(name)&&
