@@ -338,3 +338,34 @@ export function parseCppDctf(pages,expected={}){
  const a=codes[1138][0]??null,r=codes[1646][0]??null;
  return {status:a!==null&&r!==null?"OK":a!==null||r!==null?"PARTIAL":"NO_TOTAL",totals:{cppEmpresaCents:a,cppRatCents:r,cppTotalCents:a!==null&&r!==null?a+r:null},reason:"DCTFWeb: débito original 1138 e 1646, antes de créditos/compensações; não comprova pagamento. Código ausente não presumido zero."};
 }
+
+/** DCTFWeb complete declaration: read only "Débito Apurado" within each coded block. */
+export function parseCppDctfComplete(pages,expected={}){
+ const full=normalize((pages||[]).flatMap(p=>p.lines||[]).join(" "));
+ const y=Number(expected.year),m=Number(expected.month);
+ const fail=reason=>({status:"NO_TOTAL",totals:{},reason});
+ if(!Number.isInteger(y)||!Number.isInteger(m)||m<1||m>13)return fail("Competência inválida.");
+ if(!/\bDECLARACAO COMPLETA\s*[-–]?\s*DCTF\s*WEB\b/.test(full))return fail("Declaração completa DCTFWeb não identificada.");
+ const period=m===13?String(y):"0?"+m+"\\s*/\\s*"+y;
+ const head=new RegExp("\\bPERIODO\\s+(?:DE\\s+)?APURACAO\\s*:?\\s*"+period+"\\b");
+ if(!head.test(full))return fail("Declaração completa de outra competência.");
+ const codePattern=/\bCODIGO\s+DA\s+RECEITA\s*:?\s*(\d{4})\s*[-–]\s*(\d{2})\b/g;
+ const matches=[...full.matchAll(codePattern)];
+ if(!matches.length)return fail("Códigos da Receita não identificados.");
+ const values=new Map();
+ for(let i=0;i<matches.length;i++){
+  const hit=matches[i],code=hit[1],sub=hit[2];
+  if(!["1138","1646"].includes(code))continue;
+  if(m===13?sub!=="21":sub==="21")return fail("Código de competência incompatível.");
+  const chunk=full.slice(hit.index+hit[0].length,matches[i+1]?.index??full.length);
+  const row=new RegExp("\\bPERIODO\\s+(?:DE\\s+)?APURACAO\\s+(?:DO\\s+)?DEBITO\\s*:?\\s*"+period+"\\b");
+  if(!row.test(chunk))return fail("Débito de outra competência.");
+  const money=chunk.match(/\bDEBITO\s+APURADO\s*:?\s*(?:R\$\s*)?(\d[\d.]*,\d{2})(?!\d)/);
+  const cents=money?centsBR(money[1]):null;
+  if(cents===null||values.has(code+"-"+sub))return fail("Débito apurado não identificado ou código repetido.");
+  values.set(code+"-"+sub,cents);
+ }
+ const sum=prefix=>{const rows=[...values].filter(([key])=>key.startsWith(prefix+"-"));return rows.length?rows.reduce((acc,[,val])=>acc+val,0):null;};
+ const a=sum("1138"),r=sum("1646");
+ return {status:a!==null&&r!==null?"OK":a!==null||r!==null?"PARTIAL":"NO_TOTAL",totals:{cppEmpresaCents:a,cppRatCents:r,cppTotalCents:a!==null&&r!==null?a+r:null},reason:"Declaração completa DCTFWeb: débito apurado por código 1138 e 1646, antes das retenções; não comprova pagamento. CPRB excluída."};
+}

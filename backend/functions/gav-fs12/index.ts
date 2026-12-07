@@ -14,7 +14,7 @@ function checked(result:any):any{
  return result.data;
 }
 function periods(pa:string){
- if(!["2026-11","2026-12"].includes(pa))deny("Período de apuração não disponível.",400);
+ if(!/^(?:202[1-9]|20[3-9][0-9]|2100)-(?:0[1-9]|1[0-2])$/.test(pa))deny("Período de apuração inválido.",400);
  const [year,month]=pa.split("-").map(Number);
  const result:{year:number;month:number;key:string}[]=[];
  for(let offset=12;offset>=1;offset--){
@@ -34,7 +34,7 @@ function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"fgtsDetail"|"dctf"|null
  if(/\b(RES|RESCISOES|FER|FERIAS|ADM|ADMISSOES)\b/.test(path))return null;
  const dated=name.match(/\b(0[1-9]|1[0-2])(20\d{2})\b/);
  if(dated&&(Number(dated[1])!==doc.month||Number(dated[2])!==doc.year))return null;
- if(/\b(DARF|GPS)\b/.test(name)&&/\b(INSS|DCTF|DCTFWEB|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
+ if(/\b(DARF|GPS)\b/.test(name)&&(/\b(INSS|DCTF|DCTFWEB|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name)||/^DARF \d{6} PDF$/.test(name)))return "darf";
  if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO ?(?:DE )?(?:CREDITOS|DEBITOS)|TOTAL CONTRIB)\b/.test(name))return "dctf";
  if(/\b(DARF|GPS)\b/.test(name)&&
    /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
@@ -69,8 +69,8 @@ function annualKind(doc:any){
  const explicit=!!marker||/\b13\s*(?:O|SALARIO|SAL)\b|\bDECIMO TERCEIRO\b/.test(name);
  if(marker&&Number(marker[1])!==Number(doc.year))return null;
  if(!explicit&&Number(doc.month)!==13)return null;
- if(/\bDARF\b/.test(name)&&/\b(INSS|PREVIDENCIARIO|PREVIDENCIA)\b/.test(name))return "annual13Darf";
- if(/\bRESUMO ?(?:DE )?DEBITOS\b/.test(name))return "annual13Dctf";
+ if(/\bDARF\b/.test(name)&&(explicit||/\b(INSS|PREVIDENCIARIO|PREVIDENCIA)\b/.test(name)))return "annual13Darf";
+ if(/\bRESUMO ?(?:DE )?DEBITOS\b|\bDECLARACAO ?COMPLETA/.test(name))return "annual13Dctf";
  if(/\b(RELATORIOS?|RESUMO|FOLHA)\b/.test(name)&&
     !/\b(FGTS|DCTF|ESOCIAL|DARF|RECIBOS?|1\s*A?\s*PARC(?:ELA)?|PRIMEIRA\s*PARCELA|ADIANTAMENTO)\b/.test(name)&&
     (explicit||Number(doc.month)===13))return "annual13Report";
@@ -143,8 +143,10 @@ Deno.serve(async(req:Request)=>{
  try{
   let access=await authorized(req),user=access.user;
   const body=await req.json();
-  const action=String(body.action||""),pa=String(body.pa||"2026-11");
-  const months=periods(pa),keys=new Set(months.map(m=>m.key));
+  const currentParts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit"}).formatToParts(new Date());
+  const currentPa=currentParts.find(p=>p.type==="year")!.value+"-"+currentParts.find(p=>p.type==="month")!.value;
+  const action=String(body.action||""),pa=String(body.pa||currentPa);
+  const months=periods(pa),keys=new Set(months.map(m=>m.key)),years=[...new Set(months.map(m=>m.year))];
   const companies=checked(await db.from("gav_companies")
    .select("id,office_id,code,cnpj,legal_name,is_active").eq("is_active",true).order("legal_name"));
   const previewId=String(body.previewCompanyId||"");
@@ -180,7 +182,7 @@ Deno.serve(async(req:Request)=>{
    if(!scoped.length)return reply({pa,months,companies:[]});
    const saved=checked(await db.from("gav_fs12_monthly")
     .select("company_id,year,month,remunerations_cents,cpp_cents,fgts_cents,remunerations_checked,cpp_checked,fgts_checked")
-    .in("company_id",scoped.map((c:any)=>c.id)).in("year",[2025,2026]).limit(5000));
+    .in("company_id",scoped.map((c:any)=>c.id)).in("year",years).limit(5000));
    const overview=scoped.map((c:any)=>{
     const rows=saved.filter((r:any)=>r.company_id===c.id&&keys.has(r.year+"-"+String(r.month).padStart(2,"0")));
     const verified=rows.filter((r:any)=>r.remunerations_checked&&r.cpp_checked&&r.fgts_checked).length;
@@ -196,7 +198,7 @@ Deno.serve(async(req:Request)=>{
     access.companyIds.includes(company.id)))
    deny("Empresa fora do escopo autorizado.",403);
   if(action==="company"){
-   const all=await pageDocuments(companyId,[2025,2026],access.isAdmin);
+   const all=await pageDocuments(companyId,years,access.isAdmin);
    const eligible=new Set([...keys,...months.filter(m=>m.month===12).flatMap(m=>[String(m.year)+"-11",String(m.year)+"-12",String(m.year)+"-13"])]);
    const manifest:any={};
    for(const p of months)manifest[p.key]={report:[],receipt:[],darf:[],fgts:[],fgtsDetail:[],dctf:[],
@@ -205,7 +207,9 @@ Deno.serve(async(req:Request)=>{
     const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
     if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
     const annual=annualKind(doc);
-    if(annual||doc.month===13){
+    const annualName=normalize(doc.file_name);
+    const annualNamed=/\b13\s*(?:O|SALARIO|SAL)?\s*20\d{2}\b|\b13\s*(?:O|SALARIO|SAL)\b|\bDECIMO TERCEIRO\b/.test(annualName);
+    if(annual||annualNamed||doc.month===13){
      const target=manifest[String(doc.year)+"-12"];
      if(target&&doc.mime_type==="application/pdf"){
       const entry={id:doc.id,name:doc.file_name,year:doc.year,month:doc.month,modifiedAt:doc.drive_modified_at};
@@ -223,8 +227,8 @@ Deno.serve(async(req:Request)=>{
     const list=manifest[period.key].annual13Report;
     list.sort((a:any,b:any)=>Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(b.name)))-Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(a.name)))||String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
    }
-   const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",[2025,2026]));
-   const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",[2025,2026]));
+   const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",years));
+   const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",years));
    const extracted=new Map(extracts.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
    const formula=checked(await db.from("gav_fs12_formulas").select("expression")
     .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());

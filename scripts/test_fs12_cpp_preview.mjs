@@ -36,6 +36,7 @@ const officeId="11111111-1111-4111-8111-111111111111";
 const companyId="22222222-2222-4222-8222-222222222222";
 let savedExpression=null;
 const fs12=createFs12({
+ now:()=>new Date("2026-11-30T15:00:00Z"),
  invoke:async(_,action,payload)=>{
   if(action==="overview")return {
    companies:[{id:companyId,code:"005",legalName:"EMPRESA FICTÍCIA",cnpj:"00000000000000"}]

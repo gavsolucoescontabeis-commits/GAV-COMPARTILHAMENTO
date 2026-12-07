@@ -1,15 +1,20 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,groupPdfTextItems} from "./fs12-extract.js?v=0.13.51";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,groupPdfTextItems} from "./fs12-extract.js?v=0.13.52";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
-export function createFs12({invoke,esc,context,refresh,toast}){
+export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}){
  const LABELS=["JAN","FEV","MAR","ABR","MAI","JUN","JUL","AGO","SET","OUT","NOV","DEZ"];
  const money=v=>v===null||v===undefined?"—":(Number(v)/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
  const csvNumber=v=>v===null||v===undefined?"":(Number(v)/100).toFixed(2).replace(".",",");
  const comp=m=>LABELS[m.month-1]+"/"+m.year;
  const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
- let pa="2026-11",officeId="",companyId="",overview=null,detail=null,loading=false,error="";
+ const isComplete=d=>/DECLARACAO\s*COMPLETA/.test(className(d.name));
+ const isSummary=d=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
+ const currentPa=()=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit"}).formatToParts(now());return parts.find(p=>p.type==="year").value+"-"+parts.find(p=>p.type==="month").value;};
+ const shiftPa=(value,offset)=>{const [y,m]=value.split("-").map(Number);const date=new Date(Date.UTC(y,m-1+offset,1));return date.toISOString().slice(0,7);};
+ const periodLabel=value=>{const [y,m]=value.split("-").map(Number),start=shiftPa(value,-12),end=shiftPa(value,-1),fmt=v=>v.slice(5)+"/"+v.slice(0,4);return LABELS[m-1]+"/"+y+" ("+fmt(start)+"–"+fmt(end)+")";};
+ let automaticPa=currentPa(),pa=automaticPa,officeId="",companyId="",overview=null,detail=null,loading=false,error="";
  let progress=null,jobToken=0,pdfLibraryPromise=null;
  let formulaText=DEFAULT_FORMULA,formulaDraft=DEFAULT_FORMULA,
   formulaOpen=false,formulaError="",formulaSaving=false;
@@ -72,6 +77,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   }
  }
  async function load(){
+  const actual=currentPa();
+  if(actual!==automaticPa){pa=actual;automaticPa=actual;formulaOpen=false;}
   if(!officeId)officeId=context().officeId||"";
   await overviewLoad();
  }
@@ -114,8 +121,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   const c=company(),months=monthly(),pop=progress;
   let html='<div class="gav-fs12"><div class="page-head"><div><div class="eyebrow">GAV · LEVANTAMENTO ADMINISTRATIVO</div>'+
    '<h1>FS12 — últimos 12 meses</h1><p>Folha, 13º, FGTS e CPP por competência.</p></div></div>'+
-   '<div class="fs12-filters"><label>Apuração PGDAS-D<select id="fs12-pa"><option value="2026-11" '+(pa==="2026-11"?'selected':'')+'>Novembro/2026 (11/2025–10/2026)</option>'+
-   '<option value="2026-12" '+(pa==="2026-12"?'selected':'')+'>Dezembro/2026 (12/2025–11/2026)</option></select></label>'+
+   '<div class="fs12-filters"><label>Apuração PGDAS-D<select id="fs12-pa">'+
+   [...new Set([pa,...Array.from({length:24},(_,n)=>shiftPa(currentPa(),-n))])].filter(v=>v>="2021-01").sort().reverse().map(v=>'<option value="'+esc(v)+'" '+(pa===v?'selected':'')+'>'+esc(periodLabel(v))+'</option>').join("")+'</select></label>'+
    (context().client?"":'<label>Escritório<select id="fs12-office"><option value="">Todos os escritórios</option>'+
    selectOptions(offices(),"id",o=>o.display_name||o.code,officeId)+'</select></label>')+
    '<label>Empresa<select id="fs12-company">'+selectOptions(overview?.companies||[],"id",c=>(c.code?c.code+" · ":"")+c.legalName,companyId)+'</select></label></div>'+
@@ -138,7 +145,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving||preview()?'disabled':'')+'>Salvar fórmula</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="reset-formula">Padrão</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="cancel-formula">Fechar</button></div>'+
-    '<p class="fs12-note">Fórmula de apoio: CPP e RAT vêm do DARF ou, se incompleto, do débito original da DCTFWeb antes de compensações. A origem está na dica da célula. Os valores não comprovam pagamento.</p></div>';
+    '<p class="fs12-note">Fórmula de apoio: CPP e RAT vêm prioritariamente do débito apurado na declaração completa ou resumo DCTFWeb; DARF é fonte complementar. A origem está na dica da célula. Os valores não comprovam pagamento.</p></div>';
   }
   if(error)html+='<div class="fs12-warning" role="alert">'+esc(error)+'</div>';
   if(pop)html+='<div class="fs12-workspace" role="status"><strong>Leitura automática:</strong> '+esc(pop.message)+
@@ -193,7 +200,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   return html;
  }
  function attach(root){
-  root.querySelector("#fs12-pa")?.addEventListener("change",e=>{pa=e.target.value;companyId="";formulaOpen=false;void overviewLoad();});
+  root.querySelector("#fs12-pa")?.addEventListener("change",e=>{pa=e.target.value;formulaOpen=false;void overviewLoad();});
   root.querySelector("#fs12-office")?.addEventListener("change",e=>{officeId=e.target.value;companyId="";formulaOpen=false;void overviewLoad();});
   root.querySelector("#fs12-company")?.addEventListener("change",e=>{
    const token=++jobToken;companyId=e.target.value;error="";progress=null;loading=true;formulaOpen=false;refresh();
@@ -290,14 +297,17 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     (!!guide&&(ex.fgts_status!=="OK"||!Number.isSafeInteger(ex.fgts_totals?.fgtsGuiaCents)))||
     (!!guide&&!!detail&&ex.fgts_detail_status!=="VERIFIED");
   }
-  const dctfDocs=annual=>((annual?d.annual13Dctf:d.dctf)||[]).filter(x=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(x.name)));
+  const dctfDocs=annual=>((annual?d.annual13Dctf:d.dctf)||[]).filter(x=>isComplete(x)||isSummary(x));
   if(type==="cpp"||type==="cpp13"){
    if(type==="cpp13"&&m.month!==12)return false;
    const annual=type==="cpp13",prefix=annual?"cpp_13_darf":"cpp_darf",status=annual?ex.cpp_13_status:ex.cpp_darf_status;
    const docs=[...(annual?d.annual13Darf||[]:d.darf||[]),...dctfDocs(annual)];
    const saved=docs.find(x=>x.id===ex[prefix+"_document_id"]);
-   if(!admin&&ex[prefix+"_document_id"]&&!saved)return false;
-   return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved))||
+   if(!admin&&ex[prefix+"_document_id"]&&!saved&&status==="OK")return false;
+   const reason=annual?ex.cpp_13_reason:ex.cpp_darf_reason;
+   const newerDeclaration=dctfDocs(annual).some(x=>String(x.modifiedAt||"")>String(ex[prefix+"_modified_at"]||""));
+   const preferDeclaration=dctfDocs(annual).length>0&&!/Declaração completa DCTFWeb|DCTFWeb: débito original/.test(reason||"");
+   return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved)||preferDeclaration||newerDeclaration)||
     (!docs.length&&!!ex[prefix+"_document_id"]&&admin);
   }
   if(type==="annual"){
@@ -343,9 +353,10 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     // O FGTS Digital pode entregar PDFs com rotação 90°. Usar Y bruto do
     // PDF nesses arquivos lê COLUNAS como linhas e perde códigos 11/12.
     // O viewport transforma as coordenadas para a orientação VISUAL.
-    const viewport=type==="fgtsDetail"?page.getViewport({scale:1}):null;
+    const viewport=["fgtsDetail","dctf"].includes(type)?page.getViewport({scale:1}):null;
     const lines=groupPdfTextItems(txt.items,viewport);
-    pages.push({page:n,lines});
+    const stream=type==="dctf"?txt.items.map(item=>String(item.str||"")).filter(Boolean):null;
+    pages.push({page:n,lines,stream});
    }
    return pages;
   }finally{await pdf.destroy();}
@@ -465,12 +476,20 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     }
     const readCpp=async(annual)=>{
      const docs=annual?m.documents?.annual13Darf||[]:m.documents?.darf||[];
-     const summaries=(annual?m.documents?.annual13Dctf||[]:m.documents?.dctf||[]).filter(x=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(x.name)));
+     const fiscal=annual?m.documents?.annual13Dctf||[]:m.documents?.dctf||[];
+     const order=list=>[...list].sort((a,b)=>String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
+     const complete=order(fiscal.filter(isComplete)),summaries=order(fiscal.filter(isSummary));
      let best={id:null,status:"NO_FILE",totals:{},reason:"Documento previdenciário não localizado."};
-     for(const [list,parser] of [[docs,parseCppDarf],[summaries,parseCppDctf]]){
+     for(const [list,parser] of [[complete,parseCppDctfComplete],[summaries,parseCppDctf],[docs,parseCppDarf]]){
       for(const doc of list){
        try{
-        const result=parser(await readPages(doc.id,parser===parseCppDctf?"dctf":"darf",targetCompany),{year:m.year,month:annual?13:m.month});
+        const pages=await readPages(doc.id,parser===parseCppDarf?"darf":"dctf",targetCompany);
+        const expected={year:m.year,month:annual?13:m.month};
+        let result=parser(pages,expected);
+        if(parser===parseCppDctfComplete&&result.status!=="OK"){
+         const alt=parser(pages.map(p=>({...p,lines:p.stream||p.lines})),expected);
+         if(alt.status==="OK"||(result.status==="NO_TOTAL"&&alt.status==="PARTIAL"))result=alt;
+        }
         if(result.status==="OK")return {id:doc.id,...result};
         if(result.status==="PARTIAL"||best.status==="NO_FILE")best={id:doc.id,...result};
        }catch(e){
