@@ -59,7 +59,7 @@ function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"fgtsDetail"|"dctf"|null
  }
  return null;
 }
-// Annual competence is indicated by file name or annual folder; PDF content is always checked.
+// Classify annual documents: file name or annual folder; PDF content is always checked.
 function annualIdentity(doc:any){
  const name=normalize(doc.file_name),year=Number(doc.year);
  const numeric=name.match(/\b13\s*(?:O|A|SALARIO|SAL)?\s*(20\d{2}|\d{2})\b/);

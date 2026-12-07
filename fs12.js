@@ -307,7 +307,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    const saved=docs.find(x=>x.id===ex[prefix+"_document_id"]);
    if(!admin&&ex[prefix+"_document_id"]&&!saved&&status==="OK")return false;
    const reason=annual?ex.cpp_13_reason:ex.cpp_darf_reason;
-   const newerDeclaration=dctfDocs(annual).some(x=>String(x.modifiedAt||"")>String(ex[prefix+"_modified_at"]||""));
+   const newerDeclaration=dctfDocs(annual).some(x=>Date.parse(x.modifiedAt||"")>Date.parse(ex.updated_at||""));
    const preferDeclaration=dctfDocs(annual).length>0&&(!/Declaração completa DCTFWeb|DCTFWeb: débito original/.test(reason||"")||(annual&&!String(reason||"").includes("[anual v7]")));
    return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved)||preferDeclaration||newerDeclaration)||
     (!docs.length&&!!ex[prefix+"_document_id"]&&admin);
@@ -317,7 +317,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    const docs=[...(d.annual13Report||[]),...(d.annual13Receipt||[])],saved=docs.find(x=>x.id===ex.decimo13_document_id);
    if(!admin&&ex.decimo13_document_id&&!saved)return false;
    const needRevision=!String(ex.decimo13_reason||"").includes("[anual v7]");
-   const newer=docs.some(x=>String(x.modifiedAt||"")>String(ex.updated_at||""));
+   const newer=docs.some(x=>Date.parse(x.modifiedAt||"")>Date.parse(ex.updated_at||""));
    return !!docs.length&&(ex.decimo13_status!=="OK"||!saved||changed(ex.decimo13_document_id,ex.decimo13_modified_at,saved)||needRevision||newer)||
     (!docs.length&&!!ex.decimo13_document_id&&admin);
   }

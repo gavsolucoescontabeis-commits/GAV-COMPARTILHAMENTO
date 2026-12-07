@@ -6,7 +6,7 @@ const code=src.slice(src.indexOf("function periods("),src.indexOf("function norm
 const periods=new Function("deny",code+"\nreturn periods;")(m=>{throw Error(m)});
 for(const [pa,start,end] of [["2026-12","2025-12","2026-11"],["2027-01","2026-01","2026-12"],["2027-02","2026-02","2027-01"]]){const a=periods(pa);assert.equal(a.length,12);assert.equal(a[0].key,start);assert.equal(a.at(-1).key,end);}
 const lines=["RELATÓRIO DA DECLARAÇÃO COMPLETA - DCTFWeb","Período apuração 08/2026","Código da Receita 1138-01 Descrição CP PATRONAL","Período Apuração Débito 08/2026","Débito Apurado 1.275,63","Deduções Retenção Lei 9711/98: 1.275,63","Saldo a Pagar 0,00","Código da Receita 1646-01 Descrição CP PATRONAL - GILRAT","Período Apuração Débito 08/2026","Débito Apurado 382,68","Código da Receita 2985-04 Descrição CPRB","Período Apuração Débito 08/2026","Débito Apurado 1.215,93"];
-for(const input of [lines,lines.join(" ").split(/\\s+/)]){const r=parseCppDctfComplete([{lines:input}],{year:2026,month:8});assert.equal(r.status,"OK");assert.equal(r.totals.cppTotalCents,165831);}
+for(const input of [lines,lines.join(" ").split(/\s+/)]){const r=parseCppDctfComplete([{lines:input}],{year:2026,month:8});assert.equal(r.status,"OK");assert.equal(r.totals.cppTotalCents,165831);}
 assert.equal(parseCppDctfComplete([{lines}],{year:2026,month:7}).status,"NO_TOTAL");
 console.log("FS12: períodos móveis e declaração completa OK");
 
