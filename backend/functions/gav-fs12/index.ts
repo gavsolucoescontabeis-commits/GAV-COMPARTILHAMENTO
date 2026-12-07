@@ -56,6 +56,22 @@ function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"fgtsDetail"|"dctf"|null
  }
  return null;
 }
+// Classify annual documents by explicit 13th salary evidence, not folder alone.
+function annualKind(doc:any){
+ if(doc.mime_type!=="application/pdf"||![11,12,13].includes(Number(doc.month)))return null;
+ const name=normalize(doc.file_name),path=normalize(doc.relative_path);
+ if(/\b(RES|RESCISAO|RESCISOES|FER|FERIAS|ADM|ADMISSOES|RET|RETIFICADO|RETIFICADOS)\b/.test(path)||
+    /\b(RESCISAO|RESCISORIO|FERIAS|CONSIGNADO|PARCELAMENTO|ATRASO|MULTA)\b/.test(name))return null;
+ const marker=name.match(/\b13\s*(?:O|SALARIO|SAL)?\s*(20\d{2})\b/);
+ const explicit=!!marker||/\b13\s*(?:O|SALARIO|SAL)\b|\bDECIMO TERCEIRO\b/.test(name);
+ if(marker&&Number(marker[1])!==Number(doc.year))return null;
+ if(!explicit&&Number(doc.month)!==13)return null;
+ if(/\bDARF\b/.test(name)&&/\b(INSS|PREVIDENCIARIO|PREVIDENCIA)\b/.test(name))return "annual13Darf";
+ if(/\b(RELATORIOS?|RESUMO|FOLHA)\b/.test(name)&&
+    !/\b(FGTS|DCTF|ESOCIAL|DARF|RECIBOS?|1\s*A?\s*PARC(?:ELA)?|PRIMEIRA\s*PARCELA|ADIANTAMENTO)\b/.test(name)&&
+    (explicit||Number(doc.month)===13))return "annual13Report";
+ return null;
+}
 async function authorized(req:Request){
  if(req.method!=="POST"||(req.headers.get("origin")&&req.headers.get("origin")!==origin))
   deny("Origem não autorizada.",403);
@@ -177,34 +193,31 @@ Deno.serve(async(req:Request)=>{
    deny("Empresa fora do escopo autorizado.",403);
   if(action==="company"){
    const all=await pageDocuments(companyId,[2025,2026],access.isAdmin);
-   const eligible=new Set([...keys,...months.map(m=>String(m.year)+"-13")]);
+   const eligible=new Set([...keys,...months.filter(m=>m.month===12).flatMap(m=>[String(m.year)+"-11",String(m.year)+"-12",String(m.year)+"-13"])]);
    const manifest:any={};
    for(const p of months)manifest[p.key]={report:[],receipt:[],darf:[],fgts:[],fgtsDetail:[],dctf:[],
      additional13:[],annual13Report:[],annual13Darf:[]};
    for(const doc of all){
     const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
     if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
-    if(doc.month===13){
-     // Todo PDF do 13º é prova documental auxiliar, inclusive recibo 1ª parcela.
-     // Não acrescentamos nenhum valor ao total sem lançamento mensal revisado.
-     const december=String(doc.year)+"-12";
-     const target=manifest[december]?december:"";
+    const annual=annualKind(doc);
+    if(annual||doc.month===13){
+     const target=manifest[String(doc.year)+"-12"];
      if(target&&doc.mime_type==="application/pdf"){
       const entry={id:doc.id,name:doc.file_name,year:doc.year,month:doc.month,modifiedAt:doc.drive_modified_at};
-      if(manifest[target].additional13.length<30)manifest[target].additional13.push(entry);
-      const name=normalize(doc.file_name);
-      if(/\bRELATORIOS?\b.*\bFOLHA\b/.test(name)&&
-        /\b13\b/.test(name)&&manifest[target].annual13Report.length<3)
-       manifest[target].annual13Report.push(entry);
-      if(/\bDARF\b.*\bINSS\b/.test(name)&&
-        /\b13\b/.test(name)&&manifest[target].annual13Darf.length<3)
-       manifest[target].annual13Darf.push(entry);
+      if(target.additional13.length<30)target.additional13.push(entry);
+      if(annual&&target[annual].length<30)target[annual].push(entry);
      }
      continue;
     }
+    if(!keys.has(dateKey))continue;
     const type=kind(doc);
     if(!type||!manifest[dateKey]||manifest[dateKey][type].length>=30)continue;
     manifest[dateKey][type].push({id:doc.id,name:doc.file_name,year:doc.year,month:doc.month,modifiedAt:doc.drive_modified_at});
+   }
+   for(const period of months){
+    const list=manifest[period.key].annual13Report;
+    list.sort((a:any,b:any)=>Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(b.name)))-Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(a.name)))||String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
    }
    const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",[2025,2026]));
    const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",[2025,2026]));
@@ -338,7 +351,7 @@ Deno.serve(async(req:Request)=>{
    }
    const unique=[...new Set(ids)];
    const documents=unique.length?checked(await db.from("gav_documents")
-    .select("id,company_id,year,month,mime_type,review_status,published_at,drive_modified_at")
+    .select("id,company_id,year,month,mime_type,file_name,relative_path,review_status,published_at,drive_modified_at")
     .eq("company_id",companyId).in("id",unique)):[];
    for(const row of normalized){
     row.report_sources=row.report_sources.map((source:any)=>{
@@ -362,7 +375,7 @@ Deno.serve(async(req:Request)=>{
      const id=row[which+"_document_id"];
      if(!id){row[which+"_modified_at"]=null;continue;}
      const doc=documents.find((d:any)=>d.id===id);
-     if(row.month!==12||!doc||doc.year!==row.year||doc.month!==13||
+     if(row.month!==12||!doc||doc.year!==row.year||annualKind(doc)!==(which==="decimo13"?"annual13Report":"annual13Darf")||
        doc.mime_type!=="application/pdf"||
        (!access.isAdmin&&(doc.review_status!=="APROVADO"||!doc.published_at)))
       deny("13º fora da competência anual ou documento não autorizado.",403);
