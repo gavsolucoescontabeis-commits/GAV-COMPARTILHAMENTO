@@ -48,7 +48,8 @@ export function parseFgts(pages){
  if(!line)return {status:"NO_TOTAL",totals:{},reason:"Total de FGTS não localizado na guia."};
  const list=amounts(line);
  if(!list.length)return {status:"NO_TOTAL",totals:{},reason:"Sem valor monetário legível na guia."};
- return {status:"OK",totals:{fgtsGuiaCents:list.at(-1)},
+ const composition=list.length===5&&list.slice(0,4).reduce((a,b)=>a+b,0)===list[4];
+ return {status:"OK",totals:{fgtsGuiaCents:list.at(-1),...(composition?{fgtsPrincipalCents:list[0],fgtsRescisorioCents:list[1],fgtsIndenizacaoCents:list[2],fgtsEncargosCents:list[3]}:{})},
   reason:"Total FGTS (guia emitida; pagamento não comprovado)."};
 }
 export function parseDctf(pages){
@@ -308,4 +309,32 @@ export function parseCppDarf(pages,expected={}) {
   totals,reason:total!==null?
    "CPP apurada do DARF: principal 1138 (empresa) + 1646 (RAT ajustado). INSS do trabalhador e terceiros excluídos; emissão não comprova pagamento.":
    "DARF sem ambos os códigos 1138 e 1646 identificados; não presumir alíquota ou RAT zero."};
+}
+
+export function parseCppDctf(pages,expected={}){
+ const lines=(pages||[]).flatMap(p=>p.lines||[]).map(normalize);
+ const full=lines.join(" "),y=Number(expected.year),m=Number(expected.month);
+ const fail=reason=>({status:"NO_TOTAL",totals:{},reason});
+ if(!/\bRESUMO DE DEBITOS\b/.test(full)||!/\bVALOR ORIGINAL\b/.test(full))return fail("Resumo de débitos DCTFWeb não identificado.");
+ if(!Number.isInteger(y)||!Number.isInteger(m)||m<1||m>13)return fail("Competência inválida.");
+ const comp=m===13?new RegExp("\\bPERIODO DE APURACAO\\s+"+y+"\\b"):new RegExp("\\bPERIODO DE APURACAO\\s+0?"+m+"\\s*/\\s*"+y+"\\b");
+ if(!comp.test(full))return fail("DCTFWeb de outra competência.");
+ const codes={1138:[],1646:[]};
+ const rowPeriod=m===13?new RegExp("\\b"+y+"\\b"):new RegExp("\\b0?"+m+"\\s*/\\s*"+y+"\\b");
+ for(let i=0;i<lines.length;i++){
+  const hit=lines[i].match(/^(1138|1646)\s*-\s*(\d{2})\b/);
+  if(!hit)continue;
+  if(m===13&&hit[2]!=="21")continue;
+  if(m!==13&&hit[2]==="21")continue;
+  let line=lines[i];
+  for(let j=i+1;j<lines.length&&j<=i+3&&!/^\d{4}\s*-\s*\d{2}\b|^GRUPO:/.test(lines[j])&&amounts(line).length<3;j++)line+=" "+lines[j];
+  const found=line.match(rowPeriod);
+  if(!found)continue;
+  const vals=amounts(line.slice(found.index+found[0].length));
+  if(vals.length!==3||vals[0]!==vals[1]+vals[2])return fail("Débito original, créditos e saldo não reconciliados.");
+  codes[hit[1]].push(vals[0]);
+ }
+ if(codes[1138].length>1||codes[1646].length>1)return fail("Mais de uma linha de CPP/RAT; revisar composição.");
+ const a=codes[1138][0]??null,r=codes[1646][0]??null;
+ return {status:a!==null&&r!==null?"OK":a!==null||r!==null?"PARTIAL":"NO_TOTAL",totals:{cppEmpresaCents:a,cppRatCents:r,cppTotalCents:a!==null&&r!==null?a+r:null},reason:"DCTFWeb: débito original 1138 e 1646, antes de créditos/compensações; não comprova pagamento. Código ausente não presumido zero."};
 }

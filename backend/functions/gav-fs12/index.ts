@@ -32,6 +32,9 @@ function kind(doc:any):"report"|"receipt"|"darf"|"fgts"|"fgtsDetail"|"dctf"|null
  const name=normalize(doc.file_name),path=normalize(doc.relative_path);
  if(/\b(RESCISAO|RESCISORIO|FERIAS|ADMISSAO|PARCELAMENTO|ATRASO|MULTA|CONSIGNADO)\b/.test(name))return null;
  if(/\b(RES|RESCISOES|FER|FERIAS|ADM|ADMISSOES)\b/.test(path))return null;
+ const dated=name.match(/\b(0[1-9]|1[0-2])(20\d{2})\b/);
+ if(dated&&(Number(dated[1])!==doc.month||Number(dated[2])!==doc.year))return null;
+ if(/\b(DARF|GPS)\b/.test(name)&&/\b(INSS|DCTF|DCTFWEB|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
  if(/\b(DCTFWEB|DCTF WEB|DCTF|RESUMO ?(?:DE )?(?:CREDITOS|DEBITOS)|TOTAL CONTRIB)\b/.test(name))return "dctf";
  if(/\b(DARF|GPS)\b/.test(name)&&
    /\b(INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|GPS)\b/.test(name))return "darf";
@@ -67,6 +70,7 @@ function annualKind(doc:any){
  if(marker&&Number(marker[1])!==Number(doc.year))return null;
  if(!explicit&&Number(doc.month)!==13)return null;
  if(/\bDARF\b/.test(name)&&/\b(INSS|PREVIDENCIARIO|PREVIDENCIA)\b/.test(name))return "annual13Darf";
+ if(/\bRESUMO ?(?:DE )?DEBITOS\b/.test(name))return "annual13Dctf";
  if(/\b(RELATORIOS?|RESUMO|FOLHA)\b/.test(name)&&
     !/\b(FGTS|DCTF|ESOCIAL|DARF|RECIBOS?|1\s*A?\s*PARC(?:ELA)?|PRIMEIRA\s*PARCELA|ADIANTAMENTO)\b/.test(name)&&
     (explicit||Number(doc.month)===13))return "annual13Report";
@@ -196,7 +200,7 @@ Deno.serve(async(req:Request)=>{
    const eligible=new Set([...keys,...months.filter(m=>m.month===12).flatMap(m=>[String(m.year)+"-11",String(m.year)+"-12",String(m.year)+"-13"])]);
    const manifest:any={};
    for(const p of months)manifest[p.key]={report:[],receipt:[],darf:[],fgts:[],fgtsDetail:[],dctf:[],
-     additional13:[],annual13Report:[],annual13Darf:[]};
+     additional13:[],annual13Report:[],annual13Darf:[],annual13Dctf:[]};
    for(const doc of all){
     const dateKey=String(doc.year)+"-"+String(doc.month).padStart(2,"0");
     if(!eligible.has(dateKey)||doc.review_status==="REMOVIDO"||doc.review_status==="BLOQUEADO")continue;
@@ -310,8 +314,13 @@ Deno.serve(async(req:Request)=>{
       [detailTotals.fgtsMensalGuiaCents,detailTotals.fgts13GuiaCents,detailTotals.fgtsDetalheTotalCents]
        .some((v)=>!Number.isSafeInteger(v))||
       detailTotals.fgtsMensalGuiaCents+detailTotals.fgts13GuiaCents!==detailTotals.fgtsDetalheTotalCents||
-      detailTotals.fgtsDetalheTotalCents!==item.fgtsTotals?.fgtsGuiaCents)
+      detailTotals.fgtsDetalheTotalCents!==(item.fgtsTotals?.fgtsPrincipalCents??item.fgtsTotals?.fgtsGuiaCents))
        deny("A discriminação do FGTS não confere com a guia.",400);
+    }
+    if(item.fgtsTotals?.fgtsPrincipalCents!==undefined){
+     const v=safeTotals(item.fgtsTotals,["fgtsGuiaCents","fgtsPrincipalCents","fgtsRescisorioCents","fgtsIndenizacaoCents","fgtsEncargosCents"]);
+     if(!["fgtsGuiaCents","fgtsPrincipalCents","fgtsRescisorioCents","fgtsIndenizacaoCents","fgtsEncargosCents"].every(k=>Number.isSafeInteger(v[k]))||
+       v.fgtsPrincipalCents!==v.fgtsGuiaCents-v.fgtsRescisorioCents-v.fgtsIndenizacaoCents-v.fgtsEncargosCents)deny("Composição FGTS inválida.",400);
     }
     const sourceKind=String(item.reportSourceKind||"NONE");
     if(!["NONE","REPORT","RECEIPTS"].includes(sourceKind))
@@ -338,7 +347,7 @@ Deno.serve(async(req:Request)=>{
      report_status:item.reportStatus,report_totals:safeTotals(item.reportTotals,allowed),
      report_reason:reportReason,report_source_kind:sourceKind,report_sources:sourceIds.map((id:string)=>({id})),
      fgts_document_id:fgtsId,fgts_status:item.fgtsStatus,
-     fgts_totals:safeTotals(item.fgtsTotals,["fgtsGuiaCents"]),
+     fgts_totals:safeTotals(item.fgtsTotals,["fgtsGuiaCents","fgtsPrincipalCents","fgtsRescisorioCents","fgtsIndenizacaoCents","fgtsEncargosCents"]),
      fgts_reason:fgtsReason,fgts_detail_document_id:fgtsDetailId,
      fgts_detail_status:detailStatus,fgts_detail_totals:detailTotals,
      decimo13_document_id:annualReportId,decimo13_status:annualStatus,
@@ -349,12 +358,35 @@ Deno.serve(async(req:Request)=>{
      cpp_13_totals:cpp13Totals,cpp_13_reason:String(item.cpp13Reason||"").slice(0,500),
      extractor_version:6,updated_by:user.id,updated_at:new Date().toISOString()});
    }
+   const previous=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",[...new Set(normalized.map(r=>r.year))]));
+   const prior=new Map(previous.map((r:any)=>[r.year+"-"+r.month,r]));
+   const groups=[
+    {status:"report_status",good:"OK",fields:["report_document_id","report_modified_at","report_status","report_totals","report_reason","report_source_kind","report_sources"]},
+    {status:"fgts_status",good:"OK",fields:["fgts_document_id","fgts_modified_at","fgts_status","fgts_totals","fgts_reason","fgts_detail_document_id","fgts_detail_modified_at","fgts_detail_status","fgts_detail_totals"]},
+    {status:"cpp_darf_status",good:"OK",fields:["cpp_darf_document_id","cpp_darf_modified_at","cpp_darf_status","cpp_darf_totals","cpp_darf_reason"]},
+    {status:"decimo13_status",good:"OK",fields:["decimo13_document_id","decimo13_modified_at","decimo13_status","decimo13_totals","decimo13_reason"]},
+    {status:"cpp_13_status",good:"OK",fields:["cpp_13_darf_document_id","cpp_13_darf_modified_at","cpp_13_status","cpp_13_totals","cpp_13_reason"]}
+   ];
+   for(const old of previous)for(const g of groups){
+    for(const k of g.fields)if(k.endsWith("_document_id")&&old[k])ids.push(old[k]);
+    if(g.status==="report_status")for(const d of old.report_sources||[])if(d.id)ids.push(d.id);
+   }
    const unique=[...new Set(ids)];
    const documents=unique.length?checked(await db.from("gav_documents")
     .select("id,company_id,year,month,mime_type,file_name,relative_path,review_status,published_at,drive_modified_at")
     .eq("company_id",companyId).in("id",unique)):[];
    for(const row of normalized){
-    row.report_sources=row.report_sources.map((source:any)=>{
+    const old:any=prior.get(row.year+"-"+row.month);
+    const kept=new Set<string>();
+    if(old)for(const g of groups){
+     const sources=g.fields.filter(k=>k.endsWith("_document_id")).map(k=>old[k]).filter(Boolean);
+     if(g.status==="report_status")for(const d of old.report_sources||[])if(d.id)sources.push(d.id);
+     const hidden=!access.isAdmin&&sources.some(id=>!documents.some((d:any)=>d.id===id&&d.review_status==="APROVADO"&&d.published_at));
+     const failed=old[g.status]===g.good&&row[g.status]!==g.good;
+     const lostDetail=g.status==="fgts_status"&&old.fgts_detail_status==="VERIFIED"&&row.fgts_detail_status!=="VERIFIED"&&old.fgts_document_id===row.fgts_document_id&&old.fgts_totals?.fgtsGuiaCents===row.fgts_totals?.fgtsGuiaCents;
+     if(hidden||failed||lostDetail){for(const k of g.fields){row[k]=old[k];kept.add(k);}}
+    }
+    if(!kept.has("report_sources"))row.report_sources=row.report_sources.map((source:any)=>{
      const doc=documents.find((d:any)=>d.id===source.id);
      if(!doc||doc.year!==row.year||doc.month!==row.month||
        doc.mime_type!=="application/pdf"||
@@ -364,6 +396,7 @@ Deno.serve(async(req:Request)=>{
     });
     for(const which of ["report","fgts","fgts_detail","cpp_darf"]){
      const id=row[which+"_document_id"];
+     if(kept.has(which+"_document_id"))continue;
      if(!id){row[which+"_modified_at"]=null;continue;}
      const doc=documents.find((d:any)=>d.id===id);
      if(!doc||doc.year!==row.year||doc.month!==row.month||doc.mime_type!=="application/pdf"||
@@ -373,17 +406,25 @@ Deno.serve(async(req:Request)=>{
     }
     for(const which of ["decimo13","cpp_13_darf"]){
      const id=row[which+"_document_id"];
+     if(kept.has(which+"_document_id"))continue;
      if(!id){row[which+"_modified_at"]=null;continue;}
      const doc=documents.find((d:any)=>d.id===id);
-     if(row.month!==12||!doc||doc.year!==row.year||annualKind(doc)!==(which==="decimo13"?"annual13Report":"annual13Darf")||
+     if(row.month!==12||!doc||doc.year!==row.year||
+       !(which==="decimo13"?annualKind(doc)==="annual13Report":["annual13Darf","annual13Dctf"].includes(annualKind(doc)||""))||
        doc.mime_type!=="application/pdf"||
        (!access.isAdmin&&(doc.review_status!=="APROVADO"||!doc.published_at)))
       deny("13º fora da competência anual ou documento não autorizado.",403);
      row[which+"_modified_at"]=doc.drive_modified_at||null;
     }
    }
-   checked(await db.from("gav_fs12_extractions")
-    .upsert(normalized,{onConflict:"company_id,year,month"}).select("company_id"));
+   for(const row of normalized){
+    const old:any=prior.get(row.year+"-"+row.month);
+    if(old){
+     const result=checked(await db.from("gav_fs12_extractions").update(row)
+      .eq("company_id",companyId).eq("year",row.year).eq("month",row.month).eq("updated_at",old.updated_at).select("company_id"));
+     if(result.length!==1)deny("Outra sessão atualizou esta competência. Atualize a consulta para continuar.",409);
+    }else checked(await db.from("gav_fs12_extractions").insert(row).select("company_id"));
+   }
    return reply({ok:true,saved:normalized.length});
   }
   if(action==="save"){

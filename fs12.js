@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,groupPdfTextItems} from "./fs12-extract.js?v=0.13.45";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,groupPdfTextItems} from "./fs12-extract.js?v=0.13.51";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -45,7 +45,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  function addStyles(){
   if(document.getElementById("gav-fs12-auto-style"))return;
   const el=document.createElement("style");el.id="gav-fs12-auto-style";
-  el.textContent=".gav-fs12{max-width:1510px}.gav-fs12 .fs12-warning{border:1px solid #e1c491;background:#fff9ee;color:#765923;border-radius:9px;padding:13px;margin:12px 0;font-size:12px;line-height:1.5}.gav-fs12 .fs12-note{font-size:12px;color:#546775;line-height:1.6;margin:8px 0}.gav-fs12 .fs12-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.gav-fs12 .fs12-filters label{display:flex;flex-direction:column;gap:5px;min-width:185px;font-size:12px;font-weight:700;color:#546775}.gav-fs12 .fs12-filters select{border:1px solid #d4dee1;border-radius:8px;padding:9px;background:#fff;color:#253542;max-width:450px}.gav-fs12 .fs12-workspace{border:1px solid #d4dee1;background:white;border-radius:12px;margin-top:16px;padding:16px}.gav-fs12 .fs12-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.gav-fs12 .fs12-card{border:1px solid #e4ebed;border-radius:9px;padding:12px}.gav-fs12 .fs12-card span{display:block;font-size:11px;color:#546775}.gav-fs12 .fs12-card strong{display:block;font-size:19px;margin-top:5px;color:#203b56}.gav-fs12 .fs12-table{overflow-x:auto;max-width:100%}.gav-fs12 table{border-collapse:collapse;width:100%;min-width:1260px;table-layout:fixed;font-size:11px}.gav-fs12 th{background:#203b56;color:white;padding:8px 4px;text-align:right;white-space:normal;line-height:1.3;overflow-wrap:break-word}.gav-fs12 td{text-align:right;padding:8px 4px;border-bottom:1px solid #e6ebed;white-space:nowrap;font-variant-numeric:tabular-nums}.gav-fs12 th:first-child,.gav-fs12 td:first-child{text-align:left;width:74px;min-width:74px}.gav-fs12 .fs12-total td:first-child{white-space:normal;line-height:1.35}.gav-fs12 .fs12-total td:first-child span{display:block;white-space:nowrap}.gav-fs12 tr.fs12-total td{background:#dde8ee;border-top:2px solid #8ca5b6;border-bottom:2px solid #8ca5b6;border-left:1px solid #b0c3cf;padding-top:11px;padding-bottom:11px}.gav-fs12 tr.fs12-total td:nth-child(2),.gav-fs12 tr.fs12-total td:nth-child(5),.gav-fs12 tr.fs12-total td:nth-child(7),.gav-fs12 tr.fs12-total td:nth-child(10),.gav-fs12 tr.fs12-total td:nth-child(14){border-left:2px solid #55758b}.gav-fs12 tbody tr:nth-child(even){background:#f7f9f9}.gav-fs12 tr.fs12-total{background:#eaf0f2;font-weight:800}.gav-fs12 th:last-child{min-width:108px}.gav-fs12 .fs12-pgdas{font-weight:750;color:#203b56}.gav-fs12 .fs12-pgdas small{color:#7b6670;font-weight:400}.gav-fs12 .fs12-config{padding:12px;margin:12px 0;border:1px solid #d7e0e5;border-radius:9px;background:#f8fafb}.gav-fs12 .fs12-config .fs12-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:5px 12px;margin:10px 0}.gav-fs12 .fs12-config label{font-size:12px;display:flex;align-items:center;gap:7px}.gav-fs12 .fs12-config label input[type=checkbox]{margin:0}.gav-fs12 .fs12-config input[type=text]{box-sizing:border-box;width:100%;border:1px solid #bacdd7;border-radius:7px;padding:9px;font:12px ui-monospace,Consolas,monospace}.gav-fs12 .fs12-formula-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.gav-fs12 .fs12-formula-error{color:#a12323;font-size:12px}.gav-fs12 .fs12-formula-warning{color:#79551f;font-size:11px;margin:6px 0}.gav-fs12 .fs12-state{font-size:11px;font-weight:700}.gav-fs12 .fs12-state.ok{color:#1d714b}.gav-fs12 .fs12-state.pending{color:#8b692e}.gav-fs12 .fs12-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.gav-fs12 .fs12-subtitle{font-weight:750;color:#253542;margin:6px 0 12px}.gav-fs12 .fs12-diff{color:#8f4e2d;font-weight:800}.gav-fs12 .fs12-aux{font-size:11px;color:#546775;margin-top:15px}.gav-fs12 progress{width:100%;height:11px;accent-color:#244b66}.gav-fs12 button:disabled{opacity:.55;cursor:wait}@media(max-width:750px){.gav-fs12 .fs12-cards{grid-template-columns:1fr}.gav-fs12 .fs12-filters label{width:100%}.gav-fs12 .fs12-filters select{max-width:100%}}";
+  el.textContent=".gav-fs12{max-width:1510px}.gav-fs12 .fs12-warning{border:1px solid #e1c491;background:#fff9ee;color:#765923;border-radius:9px;padding:13px;margin:12px 0;font-size:12px;line-height:1.5}.gav-fs12 .fs12-note{font-size:12px;color:#546775;line-height:1.6;margin:8px 0}.gav-fs12 .fs12-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.gav-fs12 .fs12-filters label{display:flex;flex-direction:column;gap:5px;min-width:185px;font-size:12px;font-weight:700;color:#546775}.gav-fs12 .fs12-filters select{border:1px solid #d4dee1;border-radius:8px;padding:9px;background:#fff;color:#253542;max-width:450px}.gav-fs12 .fs12-workspace{border:1px solid #d4dee1;background:white;border-radius:12px;margin-top:16px;padding:16px}.gav-fs12 .fs12-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.gav-fs12 .fs12-card{border:1px solid #e4ebed;border-radius:9px;padding:12px}.gav-fs12 .fs12-card span{display:block;font-size:11px;color:#546775}.gav-fs12 .fs12-card strong{display:block;font-size:19px;margin-top:5px;color:#203b56}.gav-fs12 .fs12-table{overflow-x:auto;max-width:100%}.gav-fs12 table{border-collapse:collapse;width:100%;min-width:1700px;table-layout:auto;font-size:11px}.gav-fs12 th{background:#203b56;color:white;padding:8px 4px;text-align:right;white-space:normal;line-height:1.3;overflow-wrap:break-word}.gav-fs12 td{text-align:right;padding:8px 4px;border-bottom:1px solid #e6ebed;white-space:nowrap;font-variant-numeric:tabular-nums}.gav-fs12 th:first-child,.gav-fs12 td:first-child{text-align:left;width:74px;min-width:74px}.gav-fs12 .fs12-total td:first-child{white-space:normal;line-height:1.35}.gav-fs12 .fs12-total td:first-child span{display:block;white-space:nowrap}.gav-fs12 tr.fs12-total td{background:#dde8ee;border-top:2px solid #8ca5b6;border-bottom:2px solid #8ca5b6;border-left:1px solid #b0c3cf;padding-top:11px;padding-bottom:11px}.gav-fs12 tr.fs12-total td:nth-child(2),.gav-fs12 tr.fs12-total td:nth-child(5),.gav-fs12 tr.fs12-total td:nth-child(7),.gav-fs12 tr.fs12-total td:nth-child(10),.gav-fs12 tr.fs12-total td:nth-child(14){border-left:2px solid #55758b}.gav-fs12 tbody tr:nth-child(even){background:#f7f9f9}.gav-fs12 tr.fs12-total{background:#eaf0f2;font-weight:800}.gav-fs12 th:last-child{min-width:108px}.gav-fs12 .fs12-pgdas{font-weight:750;color:#203b56}.gav-fs12 .fs12-pgdas small{color:#7b6670;font-weight:400}.gav-fs12 .fs12-config{padding:12px;margin:12px 0;border:1px solid #d7e0e5;border-radius:9px;background:#f8fafb}.gav-fs12 .fs12-config .fs12-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:5px 12px;margin:10px 0}.gav-fs12 .fs12-config label{font-size:12px;display:flex;align-items:center;gap:7px}.gav-fs12 .fs12-config label input[type=checkbox]{margin:0}.gav-fs12 .fs12-config input[type=text]{box-sizing:border-box;width:100%;border:1px solid #bacdd7;border-radius:7px;padding:9px;font:12px ui-monospace,Consolas,monospace}.gav-fs12 .fs12-formula-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.gav-fs12 .fs12-formula-error{color:#a12323;font-size:12px}.gav-fs12 .fs12-formula-warning{color:#79551f;font-size:11px;margin:6px 0}.gav-fs12 .fs12-state{font-size:11px;font-weight:700}.gav-fs12 .fs12-state.ok{color:#1d714b}.gav-fs12 .fs12-state.pending{color:#8b692e}.gav-fs12 .fs12-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.gav-fs12 .fs12-subtitle{font-weight:750;color:#253542;margin:6px 0 12px}.gav-fs12 .fs12-diff{color:#8f4e2d;font-weight:800}.gav-fs12 .fs12-aux{font-size:11px;color:#546775;margin-top:15px}.gav-fs12 progress{width:100%;height:11px;accent-color:#244b66}.gav-fs12 button:disabled{opacity:.55;cursor:wait}@media(max-width:750px){.gav-fs12 .fs12-cards{grid-template-columns:1fr}.gav-fs12 .fs12-filters label{width:100%}.gav-fs12 .fs12-filters select{max-width:100%}}";
   document.head.appendChild(el);
  }
  async function overviewLoad(){
@@ -81,8 +81,8 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   const monthlySalary=ex.report_totals?.vencimentosCents??null;
   const annualSalary=december?(ex.decimo13_status==="OK"?
    ex.decimo13_totals?.decimo13BrutoCents??null:null):0;
-  const monthlyCpp=ex.cpp_darf_status==="OK"?ex.cpp_darf_totals:null;
-  const annualCpp=december?(ex.cpp_13_status==="OK"?ex.cpp_13_totals:null):{
+  const monthlyCpp=["OK","PARTIAL"].includes(ex.cpp_darf_status)?ex.cpp_darf_totals:null;
+  const annualCpp=december?(["OK","PARTIAL"].includes(ex.cpp_13_status)?ex.cpp_13_totals:null):{
    cppEmpresaCents:0,cppRatCents:0,cppTotalCents:0};
   const sum=(field)=>monthlyCpp?.[field]!==null&&monthlyCpp?.[field]!==undefined&&
     annualCpp?.[field]!==null&&annualCpp?.[field]!==undefined?
@@ -186,7 +186,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
    const valid=pgdas.filter(x=>x.status==="ok");
    const amount=valid.reduce((sum,x)=>sum+x.cents,0);
    html+='<td class="fs12-pgdas" title="'+valid.length+' das 12 competências com todos os campos da fórmula">'+
-    (valid.length?money(amount):"—")+(valid.length<12?' <small>('+valid.length+'/12)</small>':"")+
+    (valid.length===12?money(amount):valid.length?"Parcial "+money(amount):"—")+(valid.length<12?' <small>('+valid.length+'/12)</small>':"")+
     '</td></tr></tbody></table></div></section>';
   }
   html+='</div>';
@@ -269,32 +269,45 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   await overviewLoad();
  }
  function stale(m,type){
-  const ex=m.extraction;
-  if(!ex||Number(ex.extractor_version)!==6)return true;
+  const ex=m.extraction,d=m.documents||{};
+  if(!ex)return true;
+  const admin=context().admin===true;
+  const changed=(id,modified,doc)=>{
+   if(!admin&&id&&!doc)return false;
+   return String(id||"")!==String(doc?.id||"")||String(modified||"")!==String(doc?.modifiedAt||"");
+  };
   if(type==="report"){
-   // O relatório geral tem prioridade; caso inexista ou seja ilegível, os
-   // recibos são documentos auxiliares rastreados por ID e data de alteração.
-   const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
-   const sources=ex.report_source_kind==="REPORT"&&ex.report_status==="OK"?
-    reports.slice(0,1):[...reports.slice(0,1),...receipts];
-   const signature=files=>files.map(d=>String(d.id)+":"+
-    String(d.modifiedAt||"")).sort().join("|");
-   const saved=Array.isArray(ex.report_sources)?ex.report_sources:[];
-   if(signature(sources)!==signature(saved))return true;
-   return !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.report_status);
+   const reports=d.report||[],receipts=d.receipt||[],saved=ex.report_sources||[];
+   if(!admin&&ex.report_status==="OK"&&saved.some(s=>![...reports,...receipts].some(x=>x.id===s.id)))return false;
+   const sources=ex.report_source_kind==="REPORT"&&ex.report_status==="OK"?reports.slice(0,1):[...reports.slice(0,1),...receipts];
+   const signature=files=>files.map(x=>String(x.id)+":"+String(x.modifiedAt||"")).sort().join("|");
+   return signature(sources)!==signature(saved)||(sources.length>0&&(ex.report_status!=="OK"||!Number.isSafeInteger(ex.report_totals?.vencimentosCents)));
   }
-  const doc=m.documents?.fgts?.[0],detailDoc=m.documents?.fgtsDetail?.[0],
-   cppDoc=m.documents?.darf?.[0],
-   annualReport=m.month===12?m.documents?.annual13Report?.[0]:null,
-   annualDarf=m.month===12?m.documents?.annual13Darf?.[0]:null;
-  const changed=(id,modified,source)=>String(id||"")!==String(source?.id||"")||
-   String(modified||"")!==String(source?.modifiedAt||"");
-  return changed(ex.fgts_document_id,ex.fgts_modified_at,doc)||
-   changed(ex.fgts_detail_document_id,ex.fgts_detail_modified_at,detailDoc)||
-   changed(ex.cpp_darf_document_id,ex.cpp_darf_modified_at,cppDoc)||
-   changed(ex.decimo13_document_id,ex.decimo13_modified_at,annualReport)||
-   changed(ex.cpp_13_darf_document_id,ex.cpp_13_darf_modified_at,annualDarf)||
-   !["OK","NO_TOTAL","ERROR","NO_FILE"].includes(ex.fgts_status);
+  if(type==="fgts"){
+   const guide=d.fgts?.[0],detail=d.fgtsDetail?.[0];
+   if(!admin&&((ex.fgts_document_id&&!guide)||(ex.fgts_detail_document_id&&!detail)))return false;
+   return changed(ex.fgts_document_id,ex.fgts_modified_at,guide)||changed(ex.fgts_detail_document_id,ex.fgts_detail_modified_at,detail)||
+    (!!guide&&(ex.fgts_status!=="OK"||!Number.isSafeInteger(ex.fgts_totals?.fgtsGuiaCents)))||
+    (!!guide&&!!detail&&ex.fgts_detail_status!=="VERIFIED");
+  }
+  const dctfDocs=annual=>((annual?d.annual13Dctf:d.dctf)||[]).filter(x=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(x.name)));
+  if(type==="cpp"||type==="cpp13"){
+   if(type==="cpp13"&&m.month!==12)return false;
+   const annual=type==="cpp13",prefix=annual?"cpp_13_darf":"cpp_darf",status=annual?ex.cpp_13_status:ex.cpp_darf_status;
+   const docs=[...(annual?d.annual13Darf||[]:d.darf||[]),...dctfDocs(annual)];
+   const saved=docs.find(x=>x.id===ex[prefix+"_document_id"]);
+   if(!admin&&ex[prefix+"_document_id"]&&!saved)return false;
+   return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved))||
+    (!docs.length&&!!ex[prefix+"_document_id"]&&admin);
+  }
+  if(type==="annual"){
+   if(m.month!==12)return false;
+   const docs=d.annual13Report||[],saved=docs.find(x=>x.id===ex.decimo13_document_id);
+   if(!admin&&ex.decimo13_document_id&&!saved)return false;
+   return !!docs.length&&(ex.decimo13_status!=="OK"||!saved||changed(ex.decimo13_document_id,ex.decimo13_modified_at,saved))||
+    (!docs.length&&!!ex.decimo13_document_id&&admin);
+  }
+  return false;
  }
  async function pdfLib(){
   if(window.pdfjsLib)return window.pdfjsLib;
@@ -338,7 +351,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
  async function extractMissing(token,force){
   if(preview()||!detail||token!==jobToken)return;
   const targetCompany=companyId,targetPa=pa;
-  const todo=detail.months.filter(m=>force||stale(m,"report")||stale(m,"fgts"));
+  const todo=detail.months.filter(m=>force||["report","fgts","cpp","annual","cpp13"].some(type=>stale(m,type)));
   if(!todo.length)return;
   progress={done:0,total:todo.length,message:"Iniciando leitura dos PDFs…"};error="";refresh();
   const pending=[];
@@ -434,7 +447,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
         try{
          const detail=parseFgtsDetalhe(
           await readPages(detailDoc.id,"fgtsDetail",targetCompany),
-          found.totals.fgtsGuiaCents);
+          found.totals.fgtsPrincipalCents??found.totals.fgtsGuiaCents);
          row.fgtsDetailStatus=detail.status;
          row.fgtsDetailTotals=detail.totals;
         }catch(detailError){
@@ -448,59 +461,42 @@ export function createFs12({invoke,esc,context,refresh,toast}){
       }
      }
     }
-    if(force||stale(m,"fgts")){
-     // CPP apurada no DARF do mês: parte empresa (1138) + RAT (1646).
-     const cppDoc=m.documents?.darf?.[0]||null;
-     row.cppDarfDocumentId=cppDoc?.id||null;
-     row.cppDarfTotals={};
-     row.cppDarfStatus=cppDoc?"NO_TOTAL":"NO_FILE";
-     row.cppDarfReason=cppDoc?"DARF ainda não discriminado.":"DARF previdenciário não localizado.";
-     if(cppDoc){
+    const readCpp=async(annual)=>{
+     const docs=annual?m.documents?.annual13Darf||[]:m.documents?.darf||[];
+     const summaries=(annual?m.documents?.annual13Dctf||[]:m.documents?.dctf||[]).filter(x=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(x.name)));
+     let best={id:null,status:"NO_FILE",totals:{},reason:"Documento previdenciário não localizado."};
+     for(const [list,parser] of [[docs,parseCppDarf],[summaries,parseCppDctf]]){
+      for(const doc of list){
+       try{
+        const result=parser(await readPages(doc.id,parser===parseCppDctf?"dctf":"darf",targetCompany),{year:m.year,month:annual?13:m.month});
+        if(result.status==="OK")return {id:doc.id,...result};
+        if(result.status==="PARTIAL"||best.status==="NO_FILE")best={id:doc.id,...result};
+       }catch(e){
+        if(isDriveFailure(e))throw e;
+        if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};
+       }
+      }
+     }
+     return best;
+    };
+    if(force||stale(m,"cpp")){
+     const result=await readCpp(false);
+     row.cppDarfDocumentId=result.id;row.cppDarfStatus=result.status;row.cppDarfTotals=result.totals;row.cppDarfReason=result.reason;
+    }
+    if(m.month===12&&(force||stale(m,"annual"))){
+     const docs=m.documents?.annual13Report||[];
+     let result={id:null,status:"NO_FILE",totals:{},reason:"Folha anual do 13º não localizada."};
+     for(const doc of docs){
       try{
-       const read=parseCppDarf(await readPages(cppDoc.id,"darf",targetCompany),
-        {year:m.year,month:m.month});
-       row.cppDarfStatus=read.status;row.cppDarfTotals=read.totals;
-       row.cppDarfReason=read.reason;
-      }catch(e){
-       if(isDriveFailure(e))throw e;
-       row.cppDarfStatus="ERROR";row.cppDarfReason=String(e?.message||"Erro de leitura DARF.");
-      }
+       const read=parseFolha13(await readPages(doc.id,"report",targetCompany),m.year);
+       result={id:doc.id,...read};if(read.status==="OK")break;
+      }catch(e){if(isDriveFailure(e))throw e;result={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
      }
-     // Folha anual e DARF do 13º aparecem APENAS na linha de dezembro,
-     // independentemente do mês em que a primeira parcela foi adiantada.
-     if(m.month===12){
-      const annualDoc=m.documents?.annual13Report?.[0]||null,
-       annualCppDoc=m.documents?.annual13Darf?.[0]||null;
-      row.decimo13DocumentId=annualDoc?.id||null;
-      row.decimo13Status=annualDoc?"NO_TOTAL":"NO_FILE";
-      row.decimo13Totals={};
-      row.decimo13Reason=annualDoc?"13º ainda sem total bruto verificado.":"Folha anual do 13º não localizada.";
-      if(annualDoc){
-       try{
-        const result=parseFolha13(await readPages(annualDoc.id,"report",targetCompany),m.year);
-        row.decimo13Status=result.status;row.decimo13Totals=result.totals;
-        row.decimo13Reason=result.reason;
-       }catch(e){
-        if(isDriveFailure(e))throw e;
-        row.decimo13Status="ERROR";row.decimo13Reason=String(e?.message||"Erro na folha anual do 13º.");
-       }
-      }
-      row.cpp13DarfDocumentId=annualCppDoc?.id||null;
-      row.cpp13Status=annualCppDoc?"NO_TOTAL":"NO_FILE";
-      row.cpp13Totals={};
-      row.cpp13Reason=annualCppDoc?"DARF do 13º sem valores confirmados.":"DARF anual do 13º não localizado.";
-      if(annualCppDoc){
-       try{
-        const result=parseCppDarf(await readPages(annualCppDoc.id,"darf",targetCompany),
-         {year:m.year,month:13});
-        row.cpp13Status=result.status;row.cpp13Totals=result.totals;
-        row.cpp13Reason=result.reason;
-       }catch(e){
-        if(isDriveFailure(e))throw e;
-        row.cpp13Status="ERROR";row.cpp13Reason=String(e?.message||"Erro no DARF do 13º.");
-       }
-      }
-     }
+     row.decimo13DocumentId=result.id;row.decimo13Status=result.status;row.decimo13Totals=result.totals;row.decimo13Reason=result.reason;
+    }
+    if(m.month===12&&(force||stale(m,"cpp13"))){
+     const result=await readCpp(true);
+     row.cpp13DarfDocumentId=result.id;row.cpp13Status=result.status;row.cpp13Totals=result.totals;row.cpp13Reason=result.reason;
     }
     if(token!==jobToken||pa!==targetPa||companyId!==targetCompany)return;
     pending.push(row);

@@ -1,5 +1,5 @@
 {
-  "version": "0.13.50",
-  "release": "2026-12-03",
-  "notes": "Usuários dos escritórios: cadastro e convite individual de uso único; WhatsApp e copiar convite; criação de senha pelo titular; manutenção de acessos existentes."
+  "version": "0.13.51",
+  "release": "2026-12-07",
+  "notes": "FS12: reconhecimento de nomes e 13º fora da pasta anual; recuperação por componente, fallback DCTFWeb com origem identificada, composição FGTS e proteção de valores compartilhados."
 }
