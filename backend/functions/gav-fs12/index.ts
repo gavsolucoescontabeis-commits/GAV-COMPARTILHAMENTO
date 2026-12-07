@@ -360,6 +360,11 @@ Deno.serve(async(req:Request)=>{
    }
    const previous=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",[...new Set(normalized.map(r=>r.year))]));
    const prior=new Map(previous.map((r:any)=>[r.year+"-"+r.month,r]));
+   for(const item of rows){
+    const old:any=prior.get(Number(item.year)+"-"+Number(item.month));
+    if(Object.hasOwn(item,"expectedUpdatedAt")&&String(item.expectedUpdatedAt??"")!==String(old?.updated_at??""))
+     deny("Outra sessão atualizou esta competência. Atualize a consulta para continuar.",409);
+   }
    const groups=[
     {status:"report_status",good:"OK",fields:["report_document_id","report_modified_at","report_status","report_totals","report_reason","report_source_kind","report_sources"]},
     {status:"fgts_status",good:"OK",fields:["fgts_document_id","fgts_modified_at","fgts_status","fgts_totals","fgts_reason","fgts_detail_document_id","fgts_detail_modified_at","fgts_detail_status","fgts_detail_totals"]},
@@ -384,7 +389,9 @@ Deno.serve(async(req:Request)=>{
      const hidden=!access.isAdmin&&sources.some(id=>!documents.some((d:any)=>d.id===id&&d.review_status==="APROVADO"&&d.published_at));
      const failed=old[g.status]===g.good&&row[g.status]!==g.good;
      const lostDetail=g.status==="fgts_status"&&old.fgts_detail_status==="VERIFIED"&&row.fgts_detail_status!=="VERIFIED"&&old.fgts_document_id===row.fgts_document_id&&old.fgts_totals?.fgtsGuiaCents===row.fgts_totals?.fgtsGuiaCents;
-     if(hidden||failed||lostDetail){for(const k of g.fields){row[k]=old[k];kept.add(k);}}
+     const same=g.fields.filter(k=>!k.endsWith("_modified_at")&&k!=="report_sources").every(k=>JSON.stringify(row[k]??null)===JSON.stringify(old[k]??null))&&
+      (g.status!=="report_status"||JSON.stringify((row.report_sources||[]).map((d:any)=>d.id).sort())===JSON.stringify((old.report_sources||[]).map((d:any)=>d.id).sort()));
+     if(hidden||failed||lostDetail||same){for(const k of g.fields){row[k]=old[k];kept.add(k);}}
     }
     if(!kept.has("report_sources"))row.report_sources=row.report_sources.map((source:any)=>{
      const doc=documents.find((d:any)=>d.id===source.id);

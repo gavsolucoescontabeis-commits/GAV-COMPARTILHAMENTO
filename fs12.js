@@ -138,7 +138,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving||preview()?'disabled':'')+'>Salvar fórmula</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="reset-formula">Padrão</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="cancel-formula">Fechar</button></div>'+
-    '<p class="fs12-note">Fórmula de apoio: os valores apurados podem diferir dos efetivamente pagos ou recolhidos.</p></div>';
+    '<p class="fs12-note">Fórmula de apoio: CPP e RAT vêm do DARF ou, se incompleto, do débito original da DCTFWeb antes de compensações. A origem está na dica da célula. Os valores não comprovam pagamento.</p></div>';
   }
   if(error)html+='<div class="fs12-warning" role="alert">'+esc(error)+'</div>';
   if(pop)html+='<div class="fs12-workspace" role="status"><strong>Leitura automática:</strong> '+esc(pop.message)+
@@ -174,7 +174,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
      '<td title="CPP de 13º já incluída no total">'+(m.month===12?money(v.cpp13):"—")+'</td>'+
      '<td>'+money(v.cppTotal)+'</td>'+
      '<td class="fs12-pgdas" title="'+esc(pgdasTitle)+'">'+
-      (calculated.status==="ok"?money(calculated.cents):"—")+'</td></tr>';
+      (calculated.status==="ok"?money(calculated.cents):calculated.status==="missing"?"Pendente":"Revisar")+'</td></tr>';
    }
    html+='<tr class="fs12-total"><td title="Total dos 12 meses"><span>TOTAL</span><span>12 MESES</span></td>';
    for(const key of ["v","v13","vDoc","bfg","binss","fgtsMensal","fgts13","fgtsGuide",
@@ -329,7 +329,9 @@ export function createFs12({invoke,esc,context,refresh,toast}){
   const pdf=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
   try{
    if(type==="receipt"&&pdf.numPages>150)throw Error("Arquivo de recibos com mais de 150 páginas; exige leitura por partes.");
-   const nums=type==="fgtsDetail"?Array.from({length:Math.min(pdf.numPages,30)},(_,i)=>i+1):
+   if(type==="dctf"&&pdf.numPages>30)throw Error("Resumo de débitos extenso; exige conferência.");
+   const nums=type==="dctf"?Array.from({length:pdf.numPages},(_,i)=>i+1):
+    type==="fgtsDetail"?Array.from({length:Math.min(pdf.numPages,30)},(_,i)=>i+1):
     type==="receipt"?Array.from({length:pdf.numPages},(_,i)=>i+1):
     type==="report"?(pdf.numPages<=6?Array.from({length:pdf.numPages},(_,i)=>i+1):
     [...new Set([1,2,pdf.numPages-2,pdf.numPages-1,pdf.numPages].filter(n=>n>0&&n<=pdf.numPages))]):
@@ -361,7 +363,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     progress.message="Lendo "+comp(m)+" · "+detail.company.legalName;
     refresh();
     const current=m.extraction||{};
-    const row={year:m.year,month:m.month,
+    const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,
      reportDocumentId:current.report_document_id||null,reportStatus:current.report_status||"NO_FILE",
      reportTotals:current.report_totals||{},reportReason:current.report_reason||"",
      fgtsDocumentId:current.fgts_document_id||null,fgtsStatus:current.fgts_status||"NO_FILE",
