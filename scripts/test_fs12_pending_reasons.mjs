@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import {fs12PendingReasons} from "../fs12.js";
+const ex={"report_status":"OK","report_totals":{"vencimentosCents":470800},"decimo13_status":"NO_FILE","decimo13_reason":"Folha anual do 13º não localizada.","cpp_darf_status":"OK","cpp_darf_totals":{"cppEmpresaCents":22400,"cppRatCents":13440,"cppTotalCents":35840},"cpp_13_status":"OK","cpp_13_totals":{"cppEmpresaCents":0,"cppRatCents":2942,"cppTotalCents":2942}};
+const m={month:12,extraction:ex,documents:{}};
+const a=fs12PendingReasons(m,["TOTAL_VENCIMENTOS","CPP_TOTAL"]);assert.equal(a.length,1);assert.equal(a[0].key,"annualSalary");assert.equal(a[0].state,"Documento não localizado");
+assert.equal(fs12PendingReasons({...m,month:11},["TOTAL_VENCIMENTOS","CPP_TOTAL"]).length,0);
+const b=fs12PendingReasons({...m,documents:{annual13Report:[{name:"RELATÓRIO FOLHA 1325.pdf"}]},extraction:{...ex,decimo13_status:"NO_TOTAL"}},["TOTAL_VENCIMENTOS"]);assert.equal(b[0].state,"Valor não identificado");assert.equal(b[0].files[0],"RELATÓRIO FOLHA 1325.pdf");
+assert.equal(fs12PendingReasons({...m,extraction:{...ex,cpp_13_status:"PARTIAL",cpp_13_totals:{cppRatCents:2942}}},["CPP_TOTAL"])[0].key,"annual:cppEmpresaCents");
+assert.equal(fs12PendingReasons({...m,extraction:{...ex,decimo13_status:"OK",decimo13_totals:{decimo13BrutoCents:98083}}},["TOTAL_VENCIMENTOS","CPP_TOTAL"]).length,0);
+console.log("FS12: motivos por campo, ausência, leitura incompleta, zero válido e resolução — OK");

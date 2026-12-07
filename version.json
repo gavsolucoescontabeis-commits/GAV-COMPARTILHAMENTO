@@ -1,5 +1,5 @@
 {
-  "version": "0.13.54",
+  "version": "0.13.55",
   "release": "2026-12-07",
-  "notes": "FS12: competência anual por conteúdo e nomes variados, retificações, reconciliação da CPP anual com recibo, recibos de segunda parcela e subtotais parciais identificados."
+  "notes": "FS12: motivo visível de cada valor parcial e pendência do PGDAS-D, com indicação do documento e ação corretiva por competência."
 }
