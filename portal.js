@@ -1625,6 +1625,8 @@ document.addEventListener("visibilitychange",()=>{
  }
 });
 window.addEventListener("focus",()=>{void checkPortalUpdate()});
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)void checkPortalUpdate()});
+ window.addEventListener("online",()=>{void checkPortalUpdate()});
 setInterval(()=>{void checkPortalUpdate()},4*60*1000);
 setInterval(()=>{if(!document.hidden)void syncPilot()},15*60*1000);
 setInterval(()=>{void refreshCompanyFoldersInView()},60*1000);
