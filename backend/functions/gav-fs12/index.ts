@@ -391,7 +391,10 @@ Deno.serve(async(req:Request)=>{
      const lostDetail=g.status==="fgts_status"&&old.fgts_detail_status==="VERIFIED"&&row.fgts_detail_status!=="VERIFIED"&&old.fgts_document_id===row.fgts_document_id&&old.fgts_totals?.fgtsGuiaCents===row.fgts_totals?.fgtsGuiaCents;
      const same=g.fields.filter(k=>!k.endsWith("_modified_at")&&k!=="report_sources").every(k=>JSON.stringify(row[k]??null)===JSON.stringify(old[k]??null))&&
       (g.status!=="report_status"||JSON.stringify((row.report_sources||[]).map((d:any)=>d.id).sort())===JSON.stringify((old.report_sources||[]).map((d:any)=>d.id).sort()));
-     if(hidden||failed||lostDetail||same){for(const k of g.fields){row[k]=old[k];kept.add(k);}}
+     const item=rows.find((v:any)=>Number(v.year)===row.year&&Number(v.month)===row.month);
+     const groupName=({report_status:"report",fgts_status:"fgts",cpp_darf_status:"cpp",decimo13_status:"annual",cpp_13_status:"cpp13"} as Record<string,string>)[g.status];
+     const processed=Array.isArray(item?.processedGroups)&&item.processedGroups.includes(groupName);
+     if(hidden||failed||lostDetail||(same&&!processed)){for(const k of g.fields){row[k]=old[k];kept.add(k);}}
     }
     if(!kept.has("report_sources"))row.report_sources=row.report_sources.map((source:any)=>{
      const doc=documents.find((d:any)=>d.id===source.id);

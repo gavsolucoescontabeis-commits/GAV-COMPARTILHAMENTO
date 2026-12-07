@@ -167,7 +167,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
      '<td>'+money(v.vDoc)+'</td>'+
      '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td>'+
-     '<td>'+money(v.fgtsMensal)+'</td><td>'+money(v.fgts13)+'</td><td>'+money(v.fgtsGuide)+'</td>'+
+     '<td>'+money(v.fgtsMensal)+'</td><td>'+money(v.fgts13)+'</td><td title="'+esc(Number.isSafeInteger(m.extraction?.fgts_totals?.fgtsEncargosCents)?"Encargos da guia: "+money(m.extraction.fgts_totals.fgtsEncargosCents)+" · Valor total do FGTS na guia emitida":"Valor total do FGTS na guia emitida")+'">'+money(v.fgtsGuide)+'</td>'+
      '<td title="'+esc([m.extraction?.cpp_darf_reason,m.extraction?.cpp_13_reason].filter(Boolean).join(" | "))+
       '">'+money(v.cppEmployer)+'</td>'+
      '<td title="RAT ajustado — código 1646">'+money(v.cppRat)+'</td>'+
@@ -363,7 +363,7 @@ export function createFs12({invoke,esc,context,refresh,toast}){
     progress.message="Lendo "+comp(m)+" · "+detail.company.legalName;
     refresh();
     const current=m.extraction||{};
-    const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,
+    const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,processedGroups:["report","fgts","cpp","annual","cpp13"].filter(type=>force||stale(m,type)),
      reportDocumentId:current.report_document_id||null,reportStatus:current.report_status||"NO_FILE",
      reportTotals:current.report_totals||{},reportReason:current.report_reason||"",
      fgtsDocumentId:current.fgts_document_id||null,fgtsStatus:current.fgts_status||"NO_FILE",
