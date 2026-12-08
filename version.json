@@ -1,5 +1,5 @@
 {
-  "version": "0.13.57",
+  "version": "0.13.58",
   "release": "2026-12-08",
-  "notes": "FS12: impressão e salvamento em PDF da empresa e apuração selecionadas, em A4 paisagem, com totais, fórmula e motivos de pendências."
+  "notes": "FS12: relatório sem lista de pendências, impressão resumida de totais PGDAS-D, FGTS zero quando comprovado pela folha e guia ausente."
 }

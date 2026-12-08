@@ -209,3 +209,17 @@ try{
  assert.equal(closeCalls,1);
 }finally{globalThis.window=prevWindow;}
 console.log("FS12: impressão isolada, período, fórmula e comandos de impressão — OK.");
+
+const {fs12FgtsNotDue,fs12PendingReasons,buildFs12PrintDocument}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(ui));
+const pro={month:10,extraction:{report_status:"OK",report_totals:{vencimentosCents:847555,baseFgtsCents:0,fgtsCalculadoCents:0},fgts_status:"NO_FILE"},documents:{}};
+assert.equal(fs12FgtsNotDue(pro),true);
+assert.equal(fs12PendingReasons(pro,["FGTS_TOTAL","FGTS_MENSAL","FGTS_13"]).length,0);
+assert.equal(fs12FgtsNotDue({...pro,extraction:{}}),false);
+assert.equal(fs12FgtsNotDue({...pro,documents:{fgts:[{}]}}),false);
+assert.equal(fs12FgtsNotDue({...pro,extraction:{...pro.extraction,report_totals:{vencimentosCents:614883,baseFgtsCents:174983,fgtsCalculadoCents:13998}}}),false);
+const fakeRows=[{month:12,label:"DEZ/2025",values:{pgdas:null},issues:[{reason:"Motivo interno"}]}];
+assert.ok(!buildFs12PrintDocument({rows:fakeRows}).includes("Motivo interno"));
+const summary=buildFs12PrintDocument({pa:"2026-12",mode:"totals",totals:{pgdas:{sum:1578250,count:12}}});
+assert.ok(summary.includes("A4 portrait")&&summary.includes("R$ 15.782,50")&&!summary.includes("<th>Competência</th>"));
+assert.ok(buildFs12PrintDocument({mode:"totals",totals:{pgdas:{sum:500000,count:11}}}).includes("Não concluído"));
+console.log("FS12: impressão resumida e FGTS zero documental — OK.");

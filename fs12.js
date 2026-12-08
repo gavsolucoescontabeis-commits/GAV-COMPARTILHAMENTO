@@ -1,9 +1,18 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.57";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.58";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
    Os totais são fatos dos PDFs, não uma apuração tributária concluída. */
 // Explica os campos indisponíveis sem modificar a fórmula nem presumir zeros.
+// A folha com base e depósito iguais a zero comprova a ausência de FGTS mensal.
+// Sem documento, sem leitura válida ou com guia existente, não se presume zero.
+export function fs12FgtsNotDue(m){
+ const ex=m.extraction||{},d=m.documents||{},r=ex.report_totals||{};
+ return ex.report_status==="OK"&&Number.isSafeInteger(r.vencimentosCents)&&
+  r.baseFgtsCents===0&&r.fgtsCalculadoCents===0&&
+  ex.fgts_status==="NO_FILE"&&!(d.fgts||[]).length&&!(d.fgtsDetail||[]).length;
+}
+
 export function fs12PendingReasons(m,fields){
  const ex=m.extraction||{},d=m.documents||{},dec=m.month===12,issues=new Map();
  const valid=Number.isSafeInteger;
@@ -15,8 +24,8 @@ export function fs12PendingReasons(m,fields){
  };
  const salary=(field,label)=>{if(!valid(ex.report_totals?.[field]))add(field,label,ex.report_status,ex.report_reason,[...(d.report||[]),...(d.receipt||[])],"Conferir o relatório mensal da folha ou os recibos salariais.");};
  const annualSalary=()=>{if(dec&&!(ex.decimo13_status==="OK"&&valid(ex.decimo13_totals?.decimo13BrutoCents)))add("annualSalary","13º integral",ex.decimo13_status,ex.decimo13_reason,[...(d.annual13Report||[]),...(d.annual13Receipt||[])],"Conferir o relatório ou recibos da segunda parcela do 13º. Se estiver faltando, incluir no Drive.");};
- const guide=()=>{if(!valid(ex.fgts_totals?.fgtsGuiaCents))add("guide","FGTS total",ex.fgts_status,ex.fgts_reason,d.fgts||[],"Conferir a guia FGTS Digital da competência.");};
- const detail=(field,label)=>{if(ex.fgts_detail_status!=="VERIFIED"||!valid(ex.fgts_detail_totals?.[field])){guide();add(field,label,ex.fgts_detail_status,ex.fgts_detail_reason,[...(d.fgts||[]),...(d.fgtsDetail||[])],"Conferir o detalhamento da mesma guia FGTS (mensal e 13º).");}};
+ const guide=()=>{if(!fs12FgtsNotDue(m)&&!valid(ex.fgts_totals?.fgtsGuiaCents))add("guide","FGTS total",ex.fgts_status,ex.fgts_reason,d.fgts||[],"Conferir a guia FGTS Digital da competência.");};
+ const detail=(field,label)=>{if(!fs12FgtsNotDue(m)&&(ex.fgts_detail_status!=="VERIFIED"||!valid(ex.fgts_detail_totals?.[field]))){guide();add(field,label,ex.fgts_detail_status,ex.fgts_detail_reason,[...(d.fgts||[]),...(d.fgtsDetail||[])],"Conferir o detalhamento da mesma guia FGTS (mensal e 13º).");}};
  const cpp=(annual,field,label)=>{
   if(annual&&!dec)return;
   const totals=annual?ex.cpp_13_totals:ex.cpp_darf_totals,status=annual?ex.cpp_13_status:ex.cpp_darf_status;
@@ -49,7 +58,7 @@ export function fs12PendingReasons(m,fields){
 }
 
 // Relatório independente da tela: imprime somente a empresa/período consultados.
-export function buildFs12PrintDocument({company={},office="",pa="",period="",formula="",rows=[],totals={},generatedAt=new Date()}){
+export function buildFs12PrintDocument({company={},office="",pa="",period="",formula="",rows=[],totals={},generatedAt=new Date(),mode="detail"}){
  const escape=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const money=cents=>Number.isSafeInteger(cents)?(cents/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"—";
  const fields=[["v","Vencimentos mensais"],["v13","13º integral (dez.)"],["vDoc","Total vencimentos + 13º"],["bfg","Base FGTS"],["binss","Base INSS empresa"],["fgtsMensal","FGTS mensal"],["fgts13","FGTS 13º"],["fgtsGuide","FGTS total"],["cppEmployer","CPP empresa"],["cppRat","RAT"],["cpp13","CPP 13º"],["cppTotal","CPP total"],["pgdas","Total PGDAS-D"]];
@@ -70,25 +79,27 @@ export function buildFs12PrintDocument({company={},office="",pa="",period="",for
   const a=totals[key]||{sum:0,count:0},complete=a.count===12;
   return '<td'+(complete?'':' class="pending"')+'>'+(a.count?money(a.sum):"—")+(complete?"":'<small>'+escape(a.count)+'/12'+(key==="pgdas"?" válidos":"")+'</small>')+'</td>';
  }).join("");
- const unresolved=rows.filter(row=>row.issues?.length||row.error);
- const reasons=unresolved.length?'<section class="issues"><h2>Pendências por competência</h2>'+unresolved.map(row=>{
-  const blockers=new Set(row.blockers||[]);
-  return '<div class="issue"><strong>'+escape(row.label)+'</strong> — '+(Number.isSafeInteger(row.values?.pgdas)?"PGDAS-D calculado; outros campos pendentes":"PGDAS-D pendente")+
-   (row.error?'<p>'+escape(row.error)+'</p>':"")+
-   (row.issues||[]).map(issue=>'<p>'+escape(issue.label)+': '+escape(issue.state)+(blockers.has(issue.key)?' <strong>(impede o total)</strong>':'')+'. '+escape(issue.reason||issue.action||"")+'</p>').join("")+'</div>';
- }).join("")+'</section>':"";
+ const summary=mode==="totals";
+ const total=totals.pgdas||{sum:0,count:0};
+ const summaryHtml='<section class="summary"><h2>Totais dos 12 meses</h2><table class="summary-table"><thead><tr><th>Descrição</th><th>Valor (R$)</th></tr></thead><tbody>'+
+  [["v","Vencimentos mensais"],["v13","13º integral"],["vDoc","Total vencimentos + 13º"],["fgtsGuide","FGTS total"],["cppEmployer","CPP empresa"],["cppRat","RAT"],["cppTotal","CPP total"]].map(([key,label])=>{
+    const t=totals[key]||{sum:0,count:0};
+    return '<tr><th scope="row">'+escape(label)+'</th><td>'+(t.count===12?money(t.sum):t.count?money(t.sum)+" (parcial)":"—")+'</td></tr>';
+  }).join("")+'<tr class="total"><th>TOTAL PGDAS-D</th><td>'+(total.count===12?money(total.sum):"Não concluído")+'</td></tr></tbody></table>'+
+  (total.count===12?'<div class="final-value"><strong>Valor para informar no PGDAS-D</strong><div>R$ '+money(total.sum)+'</div></div>':'<p class="legend">Total não concluído ('+escape(total.count)+'/12 competências calculadas). Não utilizar subtotal como valor definitivo.</p>')+'</section>';
  return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+escape(title)+'</title><style>'+
-  '@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#17252d;margin:0;background:#e9edf0;font-size:10pt}.toolbar{display:flex;gap:8px;justify-content:center;padding:14px;background:#233b4d}.toolbar button{font:600 14px Arial;padding:9px 18px;border:0;border-radius:5px;cursor:pointer}.toolbar .print{background:#fff;color:#233b4d}.toolbar .close{background:#e3e9ec;color:#233b4d}.sheet{width:277mm;max-width:none;margin:16px auto;background:#fff;padding:7mm;box-shadow:0 2px 12px #a7b4bd}.heading{display:flex;justify-content:space-between;align-items:start;border-bottom:2px solid #263e50;padding-bottom:3mm;margin-bottom:3mm}.brand{font-size:9pt;text-transform:uppercase;letter-spacing:.7px;color:#38536a;font-weight:700}.heading h1{font-size:18pt;line-height:1.1;margin:3px 0}.date{font-size:8pt;text-align:right;color:#53626e}.meta{display:grid;grid-template-columns:1.7fr 1fr;gap:1.5mm 5mm;margin-bottom:3mm;font-size:9pt;line-height:1.4}.meta strong{font-weight:700}.formula{padding:2mm 0;font-size:8pt;overflow-wrap:anywhere}.formula strong{font-weight:700}table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums;font-size:7.5pt}thead{display:table-header-group}thead th{background:#263e50;color:white;font-weight:700;text-align:right;padding:2mm 1mm;white-space:normal;line-height:1.15;overflow-wrap:break-word}thead th:first-child{width:8%;text-align:left}thead th:last-child{width:10%}tbody th,tbody td{text-align:right;padding:1.8mm .9mm;border-bottom:1px solid #dfe4e7;line-height:1.25;overflow-wrap:normal;white-space:nowrap}tbody th{text-align:left;font-weight:700}tbody tr:nth-child(even){background:#f6f8f9}tbody tr.total{background:#e0e8ed;font-weight:700;border-top:1.5px solid #526b7b;border-bottom:1.5px solid #526b7b}tbody tr.total td{border-left:1px solid #aebdc6;white-space:normal;overflow-wrap:anywhere}td small{display:block;font-size:6.5pt;font-weight:400;white-space:normal}.pending{color:#60471e}.legend{font-size:8pt;margin:2.5mm 0 0;line-height:1.4}.issues{margin-top:4mm}.issues h2{font-size:10pt;border-bottom:1px solid #c1ccd3;padding-bottom:1.5mm;margin-bottom:2mm}.issue{font-size:8pt;line-height:1.35;margin-bottom:2mm;break-inside:avoid}.issue p{margin:.7mm 0 0}.footer{font-size:7.5pt;color:#43515b;margin-top:3mm;border-top:1px solid #bdc9d0;padding-top:2mm}'+
+  '@page{size:A4 '+(summary?'portrait':'landscape')+';margin:10mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#17252d;margin:0;background:#e9edf0;font-size:10pt}.toolbar{display:flex;gap:8px;justify-content:center;padding:14px;background:#233b4d}.toolbar button{font:600 14px Arial;padding:9px 18px;border:0;border-radius:5px;cursor:pointer}.toolbar .print{background:#fff;color:#233b4d}.toolbar .close{background:#e3e9ec;color:#233b4d}.sheet{width:277mm;max-width:none;margin:16px auto;background:#fff;padding:7mm;box-shadow:0 2px 12px #a7b4bd}.heading{display:flex;justify-content:space-between;align-items:start;border-bottom:2px solid #263e50;padding-bottom:3mm;margin-bottom:3mm}.brand{font-size:9pt;text-transform:uppercase;letter-spacing:.7px;color:#38536a;font-weight:700}.heading h1{font-size:18pt;line-height:1.1;margin:3px 0}.date{font-size:8pt;text-align:right;color:#53626e}.meta{display:grid;grid-template-columns:1.7fr 1fr;gap:1.5mm 5mm;margin-bottom:3mm;font-size:9pt;line-height:1.4}.meta strong{font-weight:700}.formula{padding:2mm 0;font-size:8pt;overflow-wrap:anywhere}.formula strong{font-weight:700}table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums;font-size:7.5pt}thead{display:table-header-group}thead th{background:#263e50;color:white;font-weight:700;text-align:right;padding:2mm 1mm;white-space:normal;line-height:1.15;overflow-wrap:break-word}thead th:first-child{width:8%;text-align:left}thead th:last-child{width:10%}tbody th,tbody td{text-align:right;padding:1.8mm .9mm;border-bottom:1px solid #dfe4e7;line-height:1.25;overflow-wrap:normal;white-space:nowrap}tbody th{text-align:left;font-weight:700}tbody tr:nth-child(even){background:#f6f8f9}tbody tr.total{background:#e0e8ed;font-weight:700;border-top:1.5px solid #526b7b;border-bottom:1.5px solid #526b7b}tbody tr.total td{border-left:1px solid #aebdc6;white-space:normal;overflow-wrap:anywhere}td small{display:block;font-size:6.5pt;font-weight:400;white-space:normal}.pending{color:#60471e}.legend{font-size:8pt;margin:2.5mm 0 0;line-height:1.4}.issues{margin-top:4mm}.issues h2{font-size:10pt;border-bottom:1px solid #c1ccd3;padding-bottom:1.5mm;margin-bottom:2mm}.issue{font-size:8pt;line-height:1.35;margin-bottom:2mm;break-inside:avoid}.issue p{margin:.7mm 0 0}.footer{font-size:7.5pt;color:#43515b;margin-top:3mm;border-top:1px solid #bdc9d0;padding-top:2mm}'+
   '@media screen{body{overflow-x:auto}.sheet{min-width:277mm}}@media print{html,body{width:auto;height:auto;background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none!important}.sheet{width:auto;min-width:0;margin:0;padding:0;box-shadow:none}.heading,.meta,.formula,tr{break-inside:avoid}table{font-size:7.5pt}.issues{break-inside:auto}}'+
+  (summary?'.sheet{width:190mm;min-width:190mm}.summary h2{font-size:12pt;margin:5mm 0 3mm}.summary-table{font-size:11pt}.summary-table thead th:first-child{width:65%}.summary-table thead th:last-child{width:35%}.summary-table th,.summary-table td{padding:3mm 2mm}.final-value{margin-top:5mm;padding:5mm;border:1.5px solid #263e50;text-align:right;break-inside:avoid}.final-value div{font-size:23pt;font-weight:700;margin-top:2mm}@media print{.sheet{width:auto;min-width:0}}':'')+
   '</style></head><body><nav class="toolbar"><button type="button" class="print" id="fs12-print-confirm">Imprimir / Salvar PDF</button><button type="button" class="close" id="fs12-print-close">Fechar</button></nav>'+
-  '<main class="sheet"><header class="heading"><div><div class="brand">GAV COMPARTILHAMENTO</div><h1>FS12 — últimos 12 meses</h1><div>Levantamento da folha de salários para o PGDAS-D</div></div><div class="date">Emitido em '+escape(date)+'<br>Valores em R$</div></header>'+
+  '<main class="sheet"><header class="heading"><div><div class="brand">GAV COMPARTILHAMENTO</div><h1>'+ (summary?'FS12 — totais para o PGDAS-D':'FS12 — últimos 12 meses') +'</h1><div>Levantamento da folha de salários para o PGDAS-D</div></div><div class="date">Emitido em '+escape(date)+'<br>Valores em R$</div></header>'+
   '<section class="meta"><div><strong>Empresa:</strong> '+escape((company.code?company.code+" · ":"")+(company.legalName||""))+'</div><div><strong>CNPJ:</strong> '+escape(cnpj)+'</div>'+
   '<div><strong>Período de referência:</strong> '+escape(period)+'</div><div><strong>Apuração PGDAS-D:</strong> '+escape(pa.slice(5)+"/"+pa.slice(0,4))+'</div>'+
   (office?'<div><strong>Escritório:</strong> '+escape(office)+'</div>':"")+'<div><strong>Competências calculadas:</strong> '+valid+'/12</div></section>'+
   '<div class="formula"><strong>Fórmula PGDAS-D:</strong> '+escape(formula)+'</div>'+
-  '<table><thead><tr><th>Competência</th>'+fields.map(([,label])=>'<th>'+escape(label)+'</th>').join("")+'</tr></thead><tbody>'+body+'<tr class="total"><th>TOTAL<br>12 MESES</th>'+totalRow+'</tr></tbody></table>'+
-  '<p class="legend">— = sem valor identificado ou não se aplica. Parcial = somente valores já identificados. O total PGDAS-D considera apenas competências com todos os campos da fórmula.</p>'+
-  reasons+'<footer class="footer">GAV Compartilhamento · Relatório documental. Valores extraídos de documentos disponíveis; emissão de guia não comprova pagamento.</footer></main></body></html>';
+  (summary?summaryHtml:'<table><thead><tr><th>Competência</th>'+fields.map(([,label])=>'<th>'+escape(label)+'</th>').join("")+'</tr></thead><tbody>'+body+'<tr class="total"><th>TOTAL<br>12 MESES</th>'+totalRow+'</tr></tbody></table>'+
+  '<p class="legend">— = sem valor identificado ou não se aplica. Parcial = somente valores já identificados. O total PGDAS-D considera apenas competências com todos os campos da fórmula.</p>')+
+  '<footer class="footer">GAV Compartilhamento · Relatório documental. Valores extraídos de documentos disponíveis; emissão de guia não comprova pagamento.</footer></main></body></html>';
 }
 
 export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}){
@@ -172,7 +183,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
  }
  const selectOptions=(arr,key,label,selected)=>arr.map(x=>'<option value="'+esc(x[key])+'" '+(String(x[key])===String(selected)?'selected':'')+'>'+esc(label(x))+'</option>').join("");
  const candidates=(m)=>{
-  const ex=m.extraction||{},december=m.month===12;
+  const ex=m.extraction||{},december=m.month===12,fgtsNotDue=fs12FgtsNotDue(m);
   const monthlySalary=ex.report_totals?.vencimentosCents??null;
   const annualSalary=december?(ex.decimo13_status==="OK"?
    ex.decimo13_totals?.decimo13BrutoCents??null:null):0;
@@ -188,9 +199,9 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    binss:ex.report_totals?.baseInssEmpCents??null,
    binssFunc:ex.report_totals?.baseInssFuncCents??null,
    fgtsCalc:ex.report_totals?.fgtsCalculadoCents??null,
-   fgtsGuide:ex.fgts_totals?.fgtsGuiaCents??null,
-   fgtsMensal:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgtsMensalGuiaCents??null:null,
-   fgts13:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgts13GuiaCents??null:null,
+   fgtsGuide:fgtsNotDue?0:ex.fgts_totals?.fgtsGuiaCents??null,
+   fgtsMensal:fgtsNotDue?0:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgtsMensalGuiaCents??null:null,
+   fgts13:fgtsNotDue?0:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgts13GuiaCents??null:null,
    cppEmployer:sum("cppEmpresaCents"),cppRat:sum("cppRatCents"),cppTotal:sum("cppTotalCents"),
    cpp13:december?annualCpp?.cppTotalCents??null:0};
  };
@@ -217,7 +228,8 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    (preview()?'<p class="fs12-note">Prévia do cliente: somente consulta. Nenhuma fórmula ou extração será alterada.</p>':"")+
    '<div class="fs12-actions"><button class="btn btn-line btn-small" data-fs="reload" type="button" '+(loading||preview()?'disabled':'')+'>Atualizar documentos</button>'+
    '<button class="btn btn-dark btn-small" data-fs="rescan" type="button" '+(loading||!!pop||!detail||preview()?'disabled':'')+'>Reprocessar valores dos 12 meses</button>'+
-   '<button class="btn btn-dark btn-small" data-fs="print" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir FS12</button>'+ 
+   '<button class="btn btn-dark btn-small" data-fs="print" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir FS12</button>'+
+   '<button class="btn btn-line btn-small" data-fs="print-totals" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir totais PGDAS-D</button>'+ 
    '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar os 12 meses (CSV)</button>'+
    '<button class="btn btn-line btn-small" data-fs="formula" type="button" '+(!detail?'disabled':'')+'>Configurar Total PGDAS-D</button></div>';
   if(formulaOpen&&c&&detail){
@@ -243,11 +255,11 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   if(loading&&!detail)html+='<div class="fs12-workspace">Consultando documentos e resultados anteriores…</div>';
   if(c&&detail){
    const totalMonths=months.length,reportOk=months.filter(m=>m.extraction?.report_status==="OK").length,
-    fgtsOk=months.filter(m=>m.extraction?.fgts_status==="OK").length;
+    fgtsOk=months.filter(m=>m.extraction?.fgts_status==="OK"||fs12FgtsNotDue(m)).length;
    html+='<section class="fs12-workspace"><h2 class="fs12-subtitle">'+esc(c.legalName)+' · '+esc(c.cnpj||"")+'</h2>'+
     '<div class="fs12-cards"><div class="fs12-card"><span>Competências da apuração</span><strong>'+totalMonths+'</strong></div>'+
     '<div class="fs12-card"><span>Folhas com total extraído</span><strong>'+reportOk+'/'+totalMonths+'</strong></div>'+
-    '<div class="fs12-card"><span>Guias FGTS com total extraído</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
+    '<div class="fs12-card"><span>Competências FGTS identificadas</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     ''+
     '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th><th>Base FGTS</th>'+
     '<th>Base INSS empresa</th><th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
@@ -272,7 +284,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
      '<td title="'+esc(ex.decimo13_reason||"")+'">'+partial("TOTAL_VENCIMENTOS",v.vDoc,v.v,v.v13)+'</td>'+
      '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td>'+
-     '<td>'+money(v.fgtsMensal)+'</td><td>'+money(v.fgts13)+'</td><td title="'+esc(Number.isSafeInteger(m.extraction?.fgts_totals?.fgtsEncargosCents)?"Encargos da guia: "+money(m.extraction.fgts_totals.fgtsEncargosCents)+" · Valor total do FGTS na guia emitida":"Valor total do FGTS na guia emitida")+'">'+money(v.fgtsGuide)+'</td>'+
+     '<td>'+money(v.fgtsMensal)+'</td><td>'+money(v.fgts13)+'</td><td title="'+esc(fs12FgtsNotDue(m)?"Sem FGTS a recolher na folha: base e valor calculado iguais a zero; nenhuma guia localizada.":Number.isSafeInteger(m.extraction?.fgts_totals?.fgtsEncargosCents)?"Encargos da guia: "+money(m.extraction.fgts_totals.fgtsEncargosCents)+" · Valor total do FGTS na guia emitida":"Valor total do FGTS na guia emitida")+'">'+money(v.fgtsGuide)+'</td>'+
      '<td title="'+esc([m.extraction?.cpp_darf_reason,m.extraction?.cpp_13_reason].filter(Boolean).join(" | "))+
       '">'+partial("CPP_EMPRESA",v.cppEmployer,ex.cpp_darf_totals?.cppEmpresaCents,ex.cpp_13_totals?.cppEmpresaCents)+'</td>'+
      '<td title="RAT ajustado — código 1646">'+partial("RAT",v.cppRat,ex.cpp_darf_totals?.cppRatCents,ex.cpp_13_totals?.cppRatCents)+'</td>'+
@@ -339,7 +351,8 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(action==="reload")return void reloadDriveAndOverview();
    if(action==="rescan")return void extractMissing(jobToken,true);
    if(action==="csv")return exportCsv();
-   if(action==="print")return printFs12();
+   if(action==="print")return printFs12("detail");
+   if(action==="print-totals")return printFs12("totals");
    if(action==="formula"){
     formulaDraft=formulaText;formulaError="";formulaOpen=!formulaOpen;refresh();return;
    }
@@ -689,7 +702,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    }
   }finally{if(token===jobToken){progress=null;refresh();}}
  }
- function printFs12(){
+ function printFs12(mode="detail"){
   if(!detail||loading||progress)return;
   const c=company();
   if(!c||detail.company?.id&&detail.company.id!==c.id)return;
@@ -711,7 +724,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   totals.pgdas={count:valid.length,sum:valid.reduce((sum,row)=>sum+row.values.pgdas,0)};
   const office=offices().find(o=>o.id===(detail.company?.officeId||c.officeId||officeId));
   const period=rows.length?rows[0].label+" a "+rows.at(-1).label:periodLabel(pa);
-  const report=buildFs12PrintDocument({company:c,office:office?.display_name||office?.code||"",pa,period,formula:formulaText,rows,totals,generatedAt:now()});
+  const report=buildFs12PrintDocument({company:c,office:office?.display_name||office?.code||"",pa,period,formula:formulaText,rows,totals,generatedAt:now(),mode});
   const previewWindow=window.open("","_blank");
   if(!previewWindow){toast("Permita a abertura da janela de impressão do FS12.");return;}
   try{
