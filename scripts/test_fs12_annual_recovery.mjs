@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {parseCppDctfComplete,confirmCppAbsence,parseRecibos13} from "../fs12-extract.js";
 const src=readFileSync(new URL("../backend/functions/gav-fs12/index.ts",import.meta.url),"utf8");
-const klass=src.slice(src.indexOf("function normalize("),src.indexOf("async function authorized")).replace(/:unknown\b|:any\b/g,"").replace(/\):(?:"[^"]+"\|)*null\{/g,"){");
+const klass=src.slice(src.indexOf("function normalize("),src.indexOf("// Explicit payroll inactivity")).replace(/:unknown\b|:any\b/g,"").replace(/\):(?:"[^"]+"\|)*null\{/g,"){");
 const kind=new Function(klass+"\nreturn annualKind;")();
 for(const [file_name,month,want] of [["RELATÓRIO 2ª PARC 13º 2025.pdf",13,"annual13Report"],["RELATÓRIO FOLHA 1325.pdf",11,"annual13Report"],["RELATÓRIO FOLHA 13ª2025.pdf",13,"annual13Report"],["RELATÓRIO DÉCIMO TERCEIRO 2025.pdf",10,"annual13Report"],["RELATÓRIO TREZE 2025.pdf",10,"annual13Report"],["RELATÓRIOS 132025.pdf",11,"annual13Report"],["RELATÓRIO FOLHA 1 1325.pdf",11,null],["RELATÓRIO 1ª PARC 13º SALARIO.pdf",13,null],["RECIBOS 2ª PARC 132025.pdf",13,"annual13Receipt"],["DeclaracaoCompleta_DCTFWEB 13º 2025.pdf",11,"annual13Dctf"],["Recibo_DCTF WEB 13º2025.pdf",11,"annual13FiscalReceipt"],["DARF INSS 132025.pdf",11,"annual13Darf"]])assert.equal(kind({file_name,month,year:2025,mime_type:"application/pdf",relative_path:"X2025/112025/ret"}),want);
 const d=[{lines:["RELATÓRIO DA DECLARAÇÃO COMPLETA - DCTFWeb","Período apuração 2025 Número do Recibo 50000434982123","Transmissão 30/01/2026 06:15:43","Código da Receita 1646-21","Período Apuração Débito 2025","Débito Apurado 129,93","Código da Receita 1082-21","Período Apuração Débito 2025","Débito Apurado 326,79"]}];

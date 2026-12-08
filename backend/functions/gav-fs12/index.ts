@@ -85,6 +85,42 @@ function annualKind(doc:any){
  if(/\b(RELATORIOS?|RESUMO|FOLHA)\b/.test(name)&&!/\b(DCTF|DCTFWEB|ESOCIAL|DARF|RECIBOS?)\b/.test(name))return "annual13Report";
  return null;
 }
+
+// Explicit payroll inactivity, bounded by the first later evidence of activity.
+// Return only dates/status, not hidden file names or internal notes.
+function fs12Inactivity(months:any[],marks:any[],docs:any[],extracts:any[]){
+ const ordinal=(y:any,m:any)=>Number(y)*12+Number(m)-1;
+ const keyOf=(n:any)=>Math.floor(n/12)+"-"+String(n%12+1).padStart(2,"0");
+ const activity=new Set<number>();
+ for(const doc of docs){
+  if(["REMOVIDO","BLOQUEADO"].includes(doc.review_status))continue;
+  const name=normalize(doc.file_name);
+  if(/\bSEM\s+(?:MOVIMENTO|MOV|FOLHA)\b/.test(name))continue;
+  if(annualIdentity(doc)){
+   if(annualKind(doc))activity.add(ordinal(doc.year,12));
+   continue;
+  }
+  if(["report","receipt","darf","fgts","fgtsDetail"].includes(kind(doc)||"")&&Number(doc.month)>=1&&Number(doc.month)<=12)
+   activity.add(ordinal(doc.year,doc.month));
+ }
+ for(const ex of extracts){
+  const groups=[ex.report_totals,ex.fgts_totals,ex.cpp_darf_totals,ex.decimo13_totals,ex.cpp_13_totals];
+  if(groups.some(g=>Object.entries(g||{}).some(([k,n])=>k!=="receiptCount"&&typeof n==="number"&&n>0)))
+   activity.add(ordinal(ex.year,ex.month));
+ }
+ const result=new Map<string,string>();
+ for(const mark of marks){
+  const start=ordinal(mark.start_year,mark.start_month);
+  const end=mark.end_year!=null&&mark.end_month!=null?ordinal(mark.end_year,mark.end_month):Infinity;
+  const first=[...activity].filter(n=>n>=start).sort((a,b)=>a-b)[0]??Infinity;
+  for(const m of months){
+   const n=ordinal(m.year,m.month);
+   if(n>=start&&n<=end&&n<first)result.set(m.key,keyOf(start));
+  }
+ }
+ return result;
+}
+
 async function authorized(req:Request){
  if(req.method!=="POST"||(req.headers.get("origin")&&req.headers.get("origin")!==origin))
   deny("Origem não autorizada.",403);
@@ -207,7 +243,13 @@ Deno.serve(async(req:Request)=>{
     access.companyIds.includes(company.id)))
    deny("Empresa fora do escopo autorizado.",403);
   if(action==="company"){
-   const all=await pageDocuments(companyId,years,access.isAdmin);
+   const marks=checked(await db.from("gav_processing_inactivity").select("start_year,start_month,end_year,end_month").eq("company_id",companyId).eq("service_key","FOLHA"));
+   const relevant=marks.filter((mark:any)=>Number(mark.start_year)*12+Number(mark.start_month)<=months.at(-1)!.year*12+months.at(-1)!.month&&
+    (mark.end_year==null||mark.end_month==null||Number(mark.end_year)*12+Number(mark.end_month)>=months[0].year*12+months[0].month));
+   const earliest=Math.min(...years,...relevant.map((mark:any)=>Number(mark.start_year)));
+   const activityYears=Array.from({length:Math.max(...years)-Math.max(2021,earliest)+1},(_,n)=>Math.max(2021,earliest)+n);
+   const allForActivity=await pageDocuments(companyId,relevant.length?activityYears:years,relevant.length>0||access.isAdmin);
+   const all=access.isAdmin?allForActivity:allForActivity.filter((doc:any)=>doc.review_status==="APROVADO"&&!!doc.published_at);
    const eligible=new Set([...keys,...months.filter(m=>m.month===12).flatMap(m=>[String(m.year)+"-11",String(m.year)+"-12",String(m.year)+"-13"])]);
    const manifest:any={};
    for(const p of months)manifest[p.key]={report:[],receipt:[],darf:[],fgts:[],fgtsDetail:[],dctf:[],
@@ -235,12 +277,13 @@ Deno.serve(async(req:Request)=>{
     list.sort((a:any,b:any)=>Number(!!b.retified)-Number(!!a.retified)||Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(b.name)))-Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(a.name)))||String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
    }
    const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",years));
-   const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",years));
+   const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",relevant.length?activityYears:years));
+   const inactivity=fs12Inactivity(months,relevant,allForActivity,extracts);
    const extracted=new Map(extracts.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
    const formula=checked(await db.from("gav_fs12_formulas").select("expression")
     .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());
    return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
-    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null})),
+    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null,noMovement:inactivity.has(p.key),noMovementSince:inactivity.get(p.key)||null})),
     totalCents:totalCents(saved,months),formula:formula?.expression||null,
     note:"Os valores extraídos automaticamente não são cálculos FS12 aprovados e não comprovam pagamento."});
   }

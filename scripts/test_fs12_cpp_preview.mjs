@@ -220,6 +220,12 @@ assert.equal(fs12FgtsNotDue({...pro,extraction:{...pro.extraction,report_totals:
 const fakeRows=[{month:12,label:"DEZ/2025",values:{pgdas:null},issues:[{reason:"Motivo interno"}]}];
 assert.ok(!buildFs12PrintDocument({rows:fakeRows}).includes("Motivo interno"));
 const summary=buildFs12PrintDocument({pa:"2026-12",mode:"totals",totals:{pgdas:{sum:1578250,count:12}}});
-assert.ok(summary.includes("A4 portrait")&&summary.includes("R$ 15.782,50")&&!summary.includes("<th>Competência</th>"));
+assert.ok(summary.includes("A4 portrait")&&summary.includes("15.782,50")&&summary.includes("<th>Competência</th>"));
 assert.ok(buildFs12PrintDocument({mode:"totals",totals:{pgdas:{sum:500000,count:11}}}).includes("Não concluído"));
 console.log("FS12: impressão resumida e FGTS zero documental — OK.");
+
+assert.equal(fs12PendingReasons({noMovement:true},["TOTAL_VENCIMENTOS","FGTS_TOTAL","CPP_TOTAL"]).length,0);
+const monthRows=Array.from({length:12},(_,n)=>({label:"MÊS "+(n+1),month:n+1,values:{pgdas:n===0?0:100000}}));
+const monthPrint=buildFs12PrintDocument({rows:monthRows,mode:"totals",pa:"2026-12",totals:{pgdas:{sum:1100000,count:12}}});
+assert.ok(monthPrint.includes("MÊS 12")&&monthPrint.includes("11.000,00")&&monthPrint.includes("Resumo dos 12 meses")&&monthPrint.includes("Total PGDAS-D (R$)"));
+console.log("FS12: impressão mensal PGDAS-D e supressão de pendências sem movimento — OK.");

@@ -1,5 +1,5 @@
 {
-  "version": "0.13.58",
+  "version": "0.13.59",
   "release": "2026-12-08",
-  "notes": "FS12: relatório sem lista de pendências, impressão resumida de totais PGDAS-D, FGTS zero quando comprovado pela folha e guia ausente."
+  "notes": "FS12: sem movimento vinculado ao controle de processamento até retorno de documentos, linhas compactas e impressão mensal PGDAS-D com resumo em uma página."
 }
