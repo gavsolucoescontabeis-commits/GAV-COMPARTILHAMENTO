@@ -1,5 +1,5 @@
 {
-  "version": "0.13.59",
+  "version": "0.13.60",
   "release": "2026-12-08",
-  "notes": "FS12: sem movimento vinculado ao controle de processamento até retorno de documentos, linhas compactas e impressão mensal PGDAS-D com resumo em uma página."
+  "notes": "FS12: Atualizar documentos sincroniza somente competências pendentes e lê somente grupos incompletos. Reprocessamento geral separado; sincronização parcial preserva outros arquivos."
 }

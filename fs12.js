@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.59";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.60";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -11,6 +11,29 @@ export function fs12FgtsNotDue(m){
  return ex.report_status==="OK"&&Number.isSafeInteger(r.vencimentosCents)&&
   r.baseFgtsCents===0&&r.fgtsCalculadoCents===0&&
   ex.fgts_status==="NO_FILE"&&!(d.fgts||[]).length&&!(d.fgtsDetail||[]).length;
+}
+
+
+// Manual update: select only missing groups in the current cached FS12.
+// Zero is a known value, and explicit inactivity is already complete.
+export function fs12PendingGroups(m){
+ if(m.noMovement===true)return [];
+ const ex=m.extraction||{},r=ex.report_totals||{},d=ex.fgts_detail_totals||{},valid=Number.isSafeInteger;
+ const groups=[];
+ if(ex.report_status!=="OK"||!valid(r.vencimentosCents)||!valid(r.baseFgtsCents)||!valid(r.baseInssEmpCents))groups.push("report");
+ if(!fs12FgtsNotDue(m)&&(ex.fgts_status!=="OK"||!valid(ex.fgts_totals?.fgtsGuiaCents)||ex.fgts_detail_status!=="VERIFIED"||!valid(d.fgtsMensalGuiaCents)||!valid(d.fgts13GuiaCents)))groups.push("fgts");
+ const cppComplete=(status,totals)=>status==="OK"&&["cppEmpresaCents","cppRatCents","cppTotalCents"].every(k=>valid(totals?.[k]));
+ if(!cppComplete(ex.cpp_darf_status,ex.cpp_darf_totals))groups.push("cpp");
+ if(m.month===12){
+  if(ex.decimo13_status!=="OK"||!valid(ex.decimo13_totals?.decimo13BrutoCents))groups.push("annual");
+  if(!cppComplete(ex.cpp_13_status,ex.cpp_13_totals))groups.push("cpp13");
+ }
+ return groups;
+}
+export function fs12GroupHasDocs(m,group){
+ const d=m.documents||{};
+ const keys={report:["report","receipt"],fgts:["fgts","fgtsDetail"],cpp:["darf","dctf"],annual:["annual13Report","annual13Receipt"],cpp13:["annual13Darf","annual13Dctf","annual13FiscalReceipt"]};
+ return (keys[group]||[]).some(k=>Array.isArray(d[k])&&d[k].length>0);
 }
 
 export function fs12PendingReasons(m,fields){
@@ -353,8 +376,8 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   }));
   root.querySelectorAll("[data-fs]").forEach(btn=>btn.addEventListener("click",()=>{
    const action=btn.dataset.fs;
-   if(action==="reload")return void reloadDriveAndOverview();
-   if(action==="rescan")return void extractMissing(jobToken,true);
+   if(action==="reload")return void reloadDriveAndOverview(false);
+   if(action==="rescan")return void reloadDriveAndOverview(true);
    if(action==="csv")return exportCsv();
    if(action==="print")return printFs12("detail");
    if(action==="print-totals")return printFs12("totals");
@@ -390,21 +413,29 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   }finally{formulaSaving=false;if(token===jobToken)refresh();}
  }
  const isDriveFailure=e=>/Drive|Google|refresh|autoriza|token|401|403|409|conex[aã]o/i.test(e?.message||"");
- async function reloadDriveAndOverview(){
-  if(preview()||loading||progress)return;
-  if(companyId&&context().admin===true){
-   loading=true;error="";refresh();
-   try{
-    await invoke("gav-drive-index","index",{companyId});
-    toast("Pasta do Drive sincronizada. Atualizando os valores do período.");
-   }catch(e){
-    loading=false;
-    error="Não foi possível sincronizar a pasta no Drive: "+(e?.message||"falha desconhecida")+
-     ". Confira a autorização Google Drive ou a sincronização em andamento.";
-    refresh();return;
+ async function reloadDriveAndOverview(force=false){
+  if(preview()||loading||progress||!detail||!companyId)return;
+  const key=m=>m.year+"-"+String(m.month).padStart(2,"0");
+  const plan=new Map(monthly().map(m=>[key(m),fs12PendingGroups(m)]).filter(([,groups])=>groups.length));
+  if(!force&&!plan.size){toast("Nenhuma competência pendente. Use Reprocessar valores dos 12 meses para revisão geral.");return;}
+  const token=++jobToken,targetCompany=companyId,targetPa=pa;
+  loading=true;error="";refresh();
+  try{
+   if(context().admin===true){
+    const periods=[...plan.keys()];
+    const annualYears=[...new Set([...plan.entries()].filter(([,groups])=>groups.includes("annual")||groups.includes("cpp13")).map(([k])=>Number(k.slice(0,4))))];
+    const result=await invoke("gav-drive-index","index",force?{companyId:targetCompany}:{companyId:targetCompany,periods,annualYears});
+    if(token!==jobToken||companyId!==targetCompany||pa!==targetPa)return;
+    toast(force?"Pasta sincronizada. Reprocessando o período completo.":"Documentos das competências pendentes sincronizados.");
    }
-  }
-  await overviewLoad();
+   const fresh=await invoke("gav-fs12","company",{pa:targetPa,companyId:targetCompany});
+   if(token!==jobToken||companyId!==targetCompany||pa!==targetPa)return;
+   detail=fresh;formulaText=String(fresh?.formula||DEFAULT_FORMULA);formulaDraft=formulaText;formulaError="";
+  }catch(e){
+   if(token===jobToken)error="Não foi possível atualizar os documentos: "+(e?.message||"falha desconhecida");
+   return;
+  }finally{if(token===jobToken){loading=false;refresh();}}
+  if(token===jobToken)await extractMissing(token,force,force?null:plan);
  }
  function stale(m,type){
   if(m.noMovement===true)return false;
@@ -495,20 +526,25 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    return pages;
   }finally{await pdf.destroy();}
  }
- async function extractMissing(token,force){
+ async function extractMissing(token,force,plan=null){
   if(preview()||!detail||token!==jobToken)return;
   const targetCompany=companyId,targetPa=pa;
-  const todo=detail.months.filter(m=>m.noMovement!==true&&(force||["report","fgts","cpp","annual","cpp13"].some(type=>stale(m,type))));
-  if(!todo.length)return;
+  const key=m=>m.year+"-"+String(m.month).padStart(2,"0");
+  const groupsFor=m=>m.noMovement===true?[]:["report","fgts","cpp","annual","cpp13"].filter(type=>
+   (!["annual","cpp13"].includes(type)||m.month===12)&&(force||
+   (plan?plan.get(key(m))?.includes(type)&&fs12GroupHasDocs(m,type):stale(m,type))));
+  const todo=detail.months.map(m=>({m,groups:groupsFor(m)})).filter(item=>item.groups.length);
+  if(!todo.length){if(plan)toast("Não há novos documentos legíveis nas pendências selecionadas.");return;}
   progress={done:0,total:todo.length,message:"Iniciando leitura dos PDFs…"};error="";refresh();
   const pending=[];
   try{
-   for(const m of todo){
+   for(const {m,groups} of todo){
     if(token!==jobToken)return;
+    const shouldRead=type=>groups.includes(type);
     progress.message="Lendo "+comp(m)+" · "+detail.company.legalName;
     refresh();
     const current=m.extraction||{};
-    const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,processedGroups:["report","fgts","cpp","annual","cpp13"].filter(type=>force||stale(m,type)),
+    const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,processedGroups:groups,
      reportDocumentId:current.report_document_id||null,reportStatus:current.report_status||"NO_FILE",
      reportTotals:current.report_totals||{},reportReason:current.report_reason||"",
      fgtsDocumentId:current.fgts_document_id||null,fgtsStatus:current.fgts_status||"NO_FILE",
@@ -529,7 +565,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      cpp13Totals:current.cpp_13_totals||{},
      cpp13Reason:current.cpp_13_reason||""};
     // Folha: primeiro o relatório geral; se ausente/ilegível, usar recibos.
-    if(force||stale(m,"report")){
+    if(shouldRead("report")){
      const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
      const report=reports[0]||null;
      const sources=report?[report,...receipts]:receipts;
@@ -576,7 +612,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      row.reportSourceIds=(current.report_sources||[]).map(x=>x.id).filter(Boolean);
     }
     // FGTS é independente das remunerações e dos recibos.
-    if(force||stale(m,"fgts")){
+    if(shouldRead("fgts")){
      const doc=m.documents?.fgts?.[0]||null;
      const detailDoc=m.documents?.fgtsDetail?.[0]||null;
      row.fgtsDocumentId=doc?.id||null;row.fgtsTotals={};
@@ -666,11 +702,11 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      }
      return best;
     };
-    if(force||stale(m,"cpp")){
+    if(shouldRead("cpp")){
      const result=await readCpp(false);
      row.cppDarfDocumentId=result.id;row.cppDarfStatus=result.status;row.cppDarfTotals=result.totals;row.cppDarfReason=result.reason;
     }
-    if(m.month===12&&(force||stale(m,"annual"))){
+    if(shouldRead("annual")){
      const docs=[...(m.documents?.annual13Report||[]).map(d=>({...d,receipt:false})),...(m.documents?.annual13Receipt||[]).map(d=>({...d,receipt:true}))];
      let result={id:null,status:"NO_FILE",totals:{},reason:"Folha anual do 13º não localizada."};
      for(const doc of docs){
@@ -682,7 +718,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      }
      row.decimo13DocumentId=result.id;row.decimo13Status=result.status;row.decimo13Totals=result.totals;row.decimo13Reason=result.reason;
     }
-    if(m.month===12&&(force||stale(m,"cpp13"))){
+    if(shouldRead("cpp13")){
      const result=await readCpp(true);
      row.cpp13DarfDocumentId=result.id;row.cpp13Status=result.status;row.cpp13Totals=result.totals;row.cpp13Reason=result.reason;
     }
@@ -700,7 +736,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     }
     refresh();
    }
-   if(token===jobToken)toast("Levantamento automático concluído para as 12 competências.");
+   if(token===jobToken)toast(plan?"Atualização das pendências concluída: "+todo.length+" competência(s).":force?"Reprocessamento dos 12 meses concluído.":"Levantamento automático concluído: "+todo.length+" competência(s).");
   }catch(e){
    if(token===jobToken){
     error="Leitura automática interrompida: "+(e?.message||"falha não identificada")+

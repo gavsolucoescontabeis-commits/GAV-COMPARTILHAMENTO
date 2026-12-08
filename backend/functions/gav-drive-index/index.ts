@@ -58,6 +58,33 @@ function comp(path:string){
  const history=path.match(/(?:^|\/)X(20\d{2})(?:\/|$)/);
  return {month:null,year:history?Number(history[1]):null};
 }
+
+function fs12IndexScope(periods:any,annualYears:any){
+ if(periods===undefined)return null;
+ if(!Array.isArray(periods)||!periods.length||periods.length>12||periods.some((k:any)=>typeof k!=="string"||!/^(?:20\d{2}|2100)-(?:0[1-9]|1[0-2])$/.test(k)))fail("Competências de sincronização inválidas.");
+ if(!Array.isArray(annualYears)||annualYears.some((y:any)=>!Number.isInteger(y)||!periods.includes(y+"-12")))fail("Competência anual de sincronização inválida.");
+ const keys=new Set(periods),annual=new Set(annualYears);
+ const years=new Set(periods.map((k:string)=>Number(k.slice(0,4))));
+ const key=(c:any)=>c.year+"-"+String(c.month).padStart(2,"0");
+ const isAnnual=(name:string)=>{
+  const n=name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
+  return /\b(?:13\s*(?:O|A|SALARIO|SAL)?\s*(?:20\d{2}|\d{2})|13\s*(?:O|A|SALARIO|SAL)|DECIMO TERCEIRO|TREZE|13)\b/.test(n);
+ };
+ return {
+  folder(path:string){
+   const c=comp(path);
+   if(c.year&&!years.has(c.year))return false;
+   if(c.month==null)return true;
+   return keys.has(key(c))||annual.has(c.year);
+  },
+  file(path:string,name:string){
+   const c=comp(path);
+   if(c.year&&c.month&&keys.has(key(c)))return true;
+   return c.year!=null&&annual.has(c.year)&&(c.month===13||isAnnual(name));
+  }
+ };
+}
+
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  try{
@@ -78,6 +105,7 @@ Deno.serve(async req=>{
   }
   const body=await req.json(),company=String(body.companyId||"");
   const b=isScheduled?{}:body;
+  const scope=isScheduled?null:fs12IndexScope(body.periods,body.annualYears);
   const link=val(await s.from("gav_drive_folders").select("id,drive_folder_id,auto_publish_new").eq("company_id",company).eq("is_active",true).limit(1).maybeSingle());
   if(!link)fail("Empresa sem pasta vinculada.",403);
   if(isScheduled&&!link.auto_publish_new){
@@ -103,7 +131,12 @@ Deno.serve(async req=>{
     if(seen.size>=700)fail("Mais de 700 pastas em uma empresa. Importação por partes necessária.",409);
     const node=queue.shift()!;if(seen.has(node.id))continue;seen.add(node.id);
     for(const f of await children(node.id,t)){
-     if(f.mimeType==="application/vnd.google-apps.folder"){queue.push({id:f.id,path:node.path?node.path+"/"+f.name:f.name});continue}
+     if(f.mimeType==="application/vnd.google-apps.folder"){
+      const path=node.path?node.path+"/"+f.name:f.name;
+      if(!scope||scope.folder(path))queue.push({id:f.id,path});
+      continue;
+     }
+     if(scope&&!scope.file(node.path,f.name))continue;
      if(!["application/pdf","image/jpeg","image/png","image/webp"].includes(f.mimeType))continue;
      if(++count>6000)fail("Mais de 6000 documentos em uma empresa. Importação por partes necessária.",409);
      presentFiles.add(f.id);
@@ -133,16 +166,16 @@ Deno.serve(async req=>{
     val(await s.from("gav_documents").insert(inserts.slice(i,i+100)));
    }
    // Arquivos apagados ou movidos para fora da pasta deixam de estar acessíveis.
-   const removed=previous.filter((d:any)=>!presentFiles.has(d.drive_file_id)&&d.review_status!=="REMOVIDO"&&d.review_status!=="BLOQUEADO");
+   const removed=scope?[]:previous.filter((d:any)=>!presentFiles.has(d.drive_file_id)&&d.review_status!=="REMOVIDO"&&d.review_status!=="BLOQUEADO");
    if(removed.length){
     val(await s.from("gav_documents").update({review_status:"REMOVIDO",published_at:null})
      .eq("company_id",company).in("id",removed.map((d:any)=>d.id)));
    }
    const finishedAt=new Date().toISOString();
-   val(await s.from("gav_drive_folders").update({last_synced_at:finishedAt,last_indexed_count:count})
+   if(!scope)val(await s.from("gav_drive_folders").update({last_synced_at:finishedAt,last_indexed_count:count})
     .eq("id",link.id).eq("company_id",company));
    val(await s.from("gav_sync_runs").update({state:"CONCLUIDO",indexed_count:count,finished_at:finishedAt}).eq("id",runs.id));
-   return new Response(JSON.stringify({indexed:count,newFiles:added,removedFiles:removed.length,folders:seen.size,autoPublished}),{headers:{...cors,"content-type":"application/json"}});
+   return new Response(JSON.stringify({indexed:count,newFiles:added,removedFiles:removed.length,folders:seen.size,autoPublished,partial:!!scope}),{headers:{...cors,"content-type":"application/json"}});
   }catch(e:any){await s.from("gav_sync_runs").update({state:"FALHOU",error_safe:String(e.message).slice(0,150),finished_at:new Date().toISOString()}).eq("id",runs.id);throw e}
  }catch(e:any){return new Response(JSON.stringify({error:String(e.message||"Falha")}),{status:e.status||500,headers:{...cors,"content-type":"application/json"}})}
 });

@@ -229,3 +229,13 @@ const monthRows=Array.from({length:12},(_,n)=>({label:"MÊS "+(n+1),month:n+1,va
 const monthPrint=buildFs12PrintDocument({rows:monthRows,mode:"totals",pa:"2026-12",totals:{pgdas:{sum:1100000,count:12}}});
 assert.ok(monthPrint.includes("MÊS 12")&&monthPrint.includes("11.000,00")&&monthPrint.includes("Resumo dos 12 meses")&&monthPrint.includes("Total PGDAS-D (R$)"));
 console.log("FS12: impressão mensal PGDAS-D e supressão de pendências sem movimento — OK.");
+
+const {fs12PendingGroups,fs12GroupHasDocs}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(ui));
+const full={report_status:"OK",report_totals:{vencimentosCents:100000,baseFgtsCents:100000,baseInssEmpCents:100000,fgtsCalculadoCents:8000},fgts_status:"OK",fgts_totals:{fgtsGuiaCents:8000},fgts_detail_status:"VERIFIED",fgts_detail_totals:{fgtsMensalGuiaCents:8000,fgts13GuiaCents:0},cpp_darf_status:"OK",cpp_darf_totals:{cppEmpresaCents:0,cppRatCents:0,cppTotalCents:0}};
+assert.deepEqual(fs12PendingGroups({month:1,extraction:full}),[]);
+assert.deepEqual(fs12PendingGroups({month:1,noMovement:true}),[]);
+const only13={month:12,extraction:{...full,cpp_13_status:"OK",cpp_13_totals:{cppEmpresaCents:0,cppRatCents:0,cppTotalCents:0},decimo13_status:"NO_FILE"},documents:{annual13Report:[{}]}};
+assert.deepEqual(fs12PendingGroups(only13),["annual"]);
+assert.equal(fs12GroupHasDocs(only13,"annual"),true);
+assert.equal(fs12GroupHasDocs(only13,"report"),false);
+console.log("FS12: atualização manual restrita a grupos pendentes — OK.");
