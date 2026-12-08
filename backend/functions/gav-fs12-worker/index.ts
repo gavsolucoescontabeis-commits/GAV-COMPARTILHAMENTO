@@ -99,8 +99,8 @@ Deno.serve(async req=>{
     if(!fs12GroupHasDocs(m,group)||(!pending.has(group)&&!fs12GroupStale(m,group,false)))continue;
     if(group==="fgts"&&!(m.documents?.fgts||[]).length)continue;
     const key=m.key+"/"+group,sig=await signature(m,group),previous=attempts[key];
-    // Unchanged failed or already attempted groups wait 12 hours; new files retry promptly.
-    if(previous?.sig===sig&&Date.now()-Date.parse(previous.at)<(previous.state==="DONE"?12*3600000:15*60000))continue;
+    // Completed read attempts are retried only for changed source files; transient errors retry after 15 minutes.
+    if(previous?.sig===sig&&(previous.state==="DONE"||Date.now()-Date.parse(previous.at)<15*60000))continue;
     job={m,group,key,sig};break;
    }
    if(job)break;
@@ -115,9 +115,9 @@ Deno.serve(async req=>{
   const read=await readFs12Row({m:job.m,groups:[job.group],targetCompany:companyId,readPages:(id:string,type:string,c:string)=>readPages(id,type,c,access),isDriveFailure:(e:any)=>/Drive|Google|token|401|403|409/.test(e?.message||"")});
   if(get(await db.rpc("gav_fs12_worker_valid_lease",{p_token:lease}))!==true)throw Error("Lease expirado");
   const saved=await fs12("saveExtractionBatch",{companyId,pa,leaseToken:lease,rows:[read]},req.headers);
-  attempts[job.key]={sig:job.sig,at:new Date().toISOString(),state:"DONE"};
   const statusKey:Record<string,string>={report:"reportStatus",fgts:"fgtsStatus",cpp:"cppDarfStatus",annual:"decimo13Status",cpp13:"cpp13Status"};
   const state=String((read as any)[statusKey[job.group]]||"NO_TOTAL");
+  attempts[job.key]={sig:job.sig,at:new Date().toISOString(),state:state==="ERROR"?"RETRY":"DONE"};
   if(get(await db.rpc("gav_fs12_worker_finish",{p_token:lease,p_pa:pa,p_attempts:attempts,p_continue:true,p_status:state}))!==true)throw Error("Não foi possível finalizar a etapa");
   lease=null;return reply({ok:true,state:"PROCESSED",companyId,period:job.m.key,group:job.group,readStatus:state,saved:saved.saved});
  }catch(e){
