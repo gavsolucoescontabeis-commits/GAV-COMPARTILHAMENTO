@@ -61,7 +61,7 @@ function comp(path:string){
 
 function fs12IndexScope(periods:any,annualYears:any){
  if(periods===undefined)return null;
- if(!Array.isArray(periods)||!periods.length||periods.length>12||periods.some((k:any)=>typeof k!=="string"||!/^(?:20\d{2}|2100)-(?:0[1-9]|1[0-2])$/.test(k)))fail("Competências de sincronização inválidas.");
+ if(!Array.isArray(periods)||!periods.length||periods.length>13||periods.some((k:any)=>typeof k!=="string"||!/^(?:20\d{2}|2100)-(?:0[1-9]|1[0-2])$/.test(k)))fail("Competências de sincronização inválidas.");
  if(!Array.isArray(annualYears)||annualYears.some((y:any)=>!Number.isInteger(y)||!periods.includes(y+"-12")))fail("Competência anual de sincronização inválida.");
  const keys=new Set(periods),annual=new Set(annualYears);
  const years=new Set(periods.map((k:string)=>Number(k.slice(0,4))));

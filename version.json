@@ -1,5 +1,5 @@
 {
-  "version": "0.13.60",
+  "version": "0.13.61",
   "release": "2026-12-08",
-  "notes": "FS12: Atualizar documentos sincroniza somente competências pendentes e lê somente grupos incompletos. Reprocessamento geral separado; sincronização parcial preserva outros arquivos."
+  "notes": "FS12: 13 competências disponíveis, mês anterior adicional para consulta, total Fator R limitado aos 12 meses corretos inclusive impressão e CSV."
 }

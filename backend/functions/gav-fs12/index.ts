@@ -16,11 +16,11 @@ function checked(result:any):any{
 function periods(pa:string){
  if(!/^(?:202[1-9]|20[3-9][0-9]|2100)-(?:0[1-9]|1[0-2])$/.test(pa))deny("Período de apuração inválido.",400);
  const [year,month]=pa.split("-").map(Number);
- const result:{year:number;month:number;key:string}[]=[];
- for(let offset=12;offset>=1;offset--){
+ const result:{year:number;month:number;key:string;inFactorR:boolean}[]=[];
+ for(let offset=13;offset>=1;offset--){
   const date=new Date(Date.UTC(year,month-1-offset,1));
   const y=date.getUTCFullYear(),m=date.getUTCMonth()+1;
-  result.push({year:y,month:m,key:String(y)+"-"+String(m).padStart(2,"0")});
+  result.push({year:y,month:m,key:String(y)+"-"+String(m).padStart(2,"0"),inFactorR:offset<=12});
  }
  return result;
 }
@@ -175,7 +175,7 @@ function monthRecords(rows:any[],months:any[]){
 function totalCents(rows:any[],months:any[]){
  const map=new Map(rows.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
  let total=0;
- for(const month of months){
+ for(const month of months.filter(m=>m.inFactorR!==false)){
   const r=map.get(month.key);
   if(!r||!r.remunerations_checked||!r.cpp_checked||!r.fgts_checked||
    [r.remunerations_cents,r.cpp_cents,r.fgts_cents].some((v:any)=>v===null||v===undefined))return null;
@@ -230,7 +230,8 @@ Deno.serve(async(req:Request)=>{
     .in("company_id",scoped.map((c:any)=>c.id)).in("year",years).limit(5000));
    const overview=scoped.map((c:any)=>{
     const rows=saved.filter((r:any)=>r.company_id===c.id&&keys.has(r.year+"-"+String(r.month).padStart(2,"0")));
-    const verified=rows.filter((r:any)=>r.remunerations_checked&&r.cpp_checked&&r.fgts_checked).length;
+    const factorKeys=new Set(months.filter(m=>m.inFactorR).map(m=>m.key));
+    const verified=rows.filter((r:any)=>factorKeys.has(r.year+"-"+String(r.month).padStart(2,"0"))&&r.remunerations_checked&&r.cpp_checked&&r.fgts_checked).length;
     return {id:c.id,officeId:c.office_id,code:c.code,cnpj:c.cnpj,legalName:c.legal_name,
      verifiedMonths:verified,totalCents:totalCents(rows,months)};
    });

@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.60";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.61";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -90,7 +90,7 @@ export function buildFs12PrintDocument({company={},office="",pa="",period="",for
  const digits=String(company.cnpj||"").replace(/\D/g,"");
  const cnpj=digits.length===14?digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"):String(company.cnpj||"—");
  const title="FS12 - "+(company.code?company.code+" - ":"")+(company.legalName||"Empresa")+" - "+pa.replace("-"," ");
- const valid=rows.filter(row=>Number.isSafeInteger(row.values?.pgdas)).length;
+ const valid=rows.filter(row=>row.inFactorR!==false&&Number.isSafeInteger(row.values?.pgdas)).length;
  const valueCell=(row,key)=>{
   const value=row.values?.[key];
   if(key==="pgdas"&&!Number.isSafeInteger(value))return '<td class="pending">'+(row.error?"Revisar":"Pendente")+'</td>';
@@ -98,14 +98,14 @@ export function buildFs12PrintDocument({company={},office="",pa="",period="",for
   if(!Number.isSafeInteger(value)&&Number.isSafeInteger(row.partial?.[key]))return '<td class="pending">'+money(row.partial[key])+'<small>Parcial</small></td>';
   return "<td>"+money(value)+"</td>";
  };
- const body=rows.map(row=>'<tr><th scope="row">'+escape(row.label)+'</th>'+fields.map(([key])=>valueCell(row,key)).join("")+"</tr>").join("");
+ const body=rows.map(row=>'<tr><th scope="row">'+escape(row.label)+(row.inFactorR===false?' *':'')+'</th>'+fields.map(([key])=>valueCell(row,key)).join("")+"</tr>").join("");
  const totalRow=fields.map(([key])=>{
   const a=totals[key]||{sum:0,count:0},complete=a.count===12;
   return '<td'+(complete?'':' class="pending"')+'>'+(a.count?money(a.sum):"—")+(complete?"":'<small>'+escape(a.count)+'/12'+(key==="pgdas"?" válidos":"")+'</small>')+'</td>';
  }).join("");
  const summary=mode==="totals";
  const total=totals.pgdas||{sum:0,count:0};
- const monthlyValues=rows.map(row=>'<tr><th scope="row">'+escape(row.label)+'</th><td'+(Number.isSafeInteger(row.values?.pgdas)?'':' class="pending"')+'>'+(Number.isSafeInteger(row.values?.pgdas)?money(row.values.pgdas):"Pendente")+'</td></tr>').join("");
+ const monthlyValues=rows.map(row=>'<tr><th scope="row">'+escape(row.label)+(row.inFactorR===false?' *':'')+'</th><td'+(Number.isSafeInteger(row.values?.pgdas)?'':' class="pending"')+'>'+(Number.isSafeInteger(row.values?.pgdas)?money(row.values.pgdas):"Pendente")+'</td></tr>').join("");
  const summaryHtml='<section class="summary"><div class="monthly-layout"><div><h2>Valores mensais para o PGDAS-D</h2><table class="summary-table"><thead><tr><th>Competência</th><th>Total PGDAS-D (R$)</th></tr></thead><tbody>'+
   monthlyValues+'<tr class="total"><th>TOTAL 12 MESES</th><td>'+(total.count===12?money(total.sum):"Não concluído")+'</td></tr></tbody></table>'+
   (total.count===12?"":'<p class="legend">'+escape(total.count)+'/12 competências calculadas. Não utilizar subtotal como definitivo.</p>')+'</div>'+
@@ -119,13 +119,14 @@ export function buildFs12PrintDocument({company={},office="",pa="",period="",for
   '@media screen{body{overflow-x:auto}.sheet{min-width:277mm}}@media print{html,body{width:auto;height:auto;background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none!important}.sheet{width:auto;min-width:0;margin:0;padding:0;box-shadow:none}.heading,.meta,.formula,tr{break-inside:avoid}table{font-size:7.5pt}.issues{break-inside:auto}}'+
   (summary?'.sheet{width:190mm;min-width:190mm}.summary h2{font-size:10.5pt;margin:3mm 0 2mm}.monthly-layout{display:grid;grid-template-columns:1fr 1fr;gap:5mm;align-items:start;break-inside:avoid}.monthly-layout>div,.monthly-layout>aside{min-width:0}.summary-table{font-size:9pt}.summary-table thead th:first-child{width:52%}.summary-table thead th:last-child{width:48%}.summary-table th,.summary-table td{padding:2mm 1.4mm;white-space:normal;overflow-wrap:anywhere}.compact-summary{font-size:8pt}.compact-summary thead th:first-child{width:62%}.compact-summary thead th:last-child{width:38%}.final-value{margin-top:5mm;padding:5mm;border:1.5px solid #263e50;text-align:right;break-inside:avoid}.final-value div{font-size:23pt;font-weight:700;margin-top:2mm}@media print{.sheet{width:auto;min-width:0}}':'')+
   '</style></head><body><nav class="toolbar"><button type="button" class="print" id="fs12-print-confirm">Imprimir / Salvar PDF</button><button type="button" class="close" id="fs12-print-close">Fechar</button></nav>'+
-  '<main class="sheet"><header class="heading"><div><div class="brand">GAV COMPARTILHAMENTO</div><h1>'+ (summary?'FS12 — totais para o PGDAS-D':'FS12 — últimos 12 meses') +'</h1><div>Levantamento da folha de salários para o PGDAS-D</div></div><div class="date">Emitido em '+escape(date)+'<br>Valores em R$</div></header>'+
+  '<main class="sheet"><header class="heading"><div><div class="brand">GAV COMPARTILHAMENTO</div><h1>'+ (summary?'FS12 — totais para o PGDAS-D':'FS12 — consulta de competências') +'</h1><div>Levantamento da folha de salários para o PGDAS-D</div></div><div class="date">Emitido em '+escape(date)+'<br>Valores em R$</div></header>'+
   '<section class="meta"><div><strong>Empresa:</strong> '+escape((company.code?company.code+" · ":"")+(company.legalName||""))+'</div><div><strong>CNPJ:</strong> '+escape(cnpj)+'</div>'+
   '<div><strong>Período de referência:</strong> '+escape(period)+'</div><div><strong>Apuração PGDAS-D:</strong> '+escape(pa.slice(5)+"/"+pa.slice(0,4))+'</div>'+
   (office?'<div><strong>Escritório:</strong> '+escape(office)+'</div>':"")+'<div><strong>Competências calculadas:</strong> '+valid+'/12</div></section>'+
   '<div class="formula"><strong>Fórmula PGDAS-D:</strong> '+escape(formula)+'</div>'+
   (summary?summaryHtml:'<table><thead><tr><th>Competência</th>'+fields.map(([,label])=>'<th>'+escape(label)+'</th>').join("")+'</tr></thead><tbody>'+body+'<tr class="total"><th>TOTAL<br>12 MESES</th>'+totalRow+'</tr></tbody></table>'+
   '<p class="legend">— = sem valor identificado ou não se aplica. Parcial = somente valores já identificados. O total PGDAS-D considera apenas competências com todos os campos da fórmula.</p>')+
+  (rows.some(row=>row.inFactorR===false)?'<p class="legend">* Competência adicional para consulta; não integra o total dos 12 meses do Fator R.</p>':'')+
   '<footer class="footer">GAV Compartilhamento · Relatório documental. Valores extraídos de documentos disponíveis; emissão de guia não comprova pagamento.</footer></main></body></html>';
 }
 
@@ -148,6 +149,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
  const preview=()=>context().preview===true;
  const company=()=>overview?.companies?.find(c=>c.id===companyId)||null;
  const monthly=()=>detail?.months||[];
+ const factorMonths=()=>monthly().filter(m=>m.inFactorR!==false);
  const status=m=>{
   const ext=m.extraction,report=m.documents?.report?.length||0,fgts=m.documents?.fgts?.length||0;
   if(!ext)return report||fgts?"Aguardando leitura":"Sem arquivos";
@@ -234,7 +236,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    cpp13:december?annualCpp?.cppTotalCents??null:0};
  };
  function aggregate(key){
-  const present=monthly().map(m=>candidates(m)[key]).filter(v=>v!==null);
+  const present=factorMonths().map(m=>candidates(m)[key]).filter(Number.isSafeInteger);
   const sum=present.reduce((a,v)=>a+v,0);
   return {sum,count:present.length};
  }
@@ -247,7 +249,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   addStyles();
   const c=company(),months=monthly(),pop=progress;
   let html='<div class="gav-fs12"><div class="page-head"><div><div class="eyebrow">GAV · LEVANTAMENTO ADMINISTRATIVO</div>'+
-   '<h1>FS12 — últimos 12 meses</h1><p>Folha, 13º, FGTS e CPP por competência.</p></div></div>'+
+   '<h1>FS12 — consulta de competências</h1><p>13 competências disponíveis; o mês adicional não integra o total dos 12 meses do Fator R.</p></div></div>'+
    '<div class="fs12-filters"><label>Apuração PGDAS-D<select id="fs12-pa">'+
    [...new Set([pa,...Array.from({length:24},(_,n)=>shiftPa(currentPa(),-n))])].filter(v=>v>="2021-01").sort().reverse().map(v=>'<option value="'+esc(v)+'" '+(pa===v?'selected':'')+'>'+esc(periodLabel(v))+'</option>').join("")+'</select></label>'+
    (context().client?"":'<label>Escritório<select id="fs12-office"><option value="">Todos os escritórios</option>'+
@@ -255,10 +257,10 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    '<label>Empresa<select id="fs12-company">'+selectOptions(overview?.companies||[],"id",c=>(c.code?c.code+" · ":"")+c.legalName,companyId)+'</select></label></div>'+
    (preview()?'<p class="fs12-note">Prévia do cliente: somente consulta. Nenhuma fórmula ou extração será alterada.</p>':"")+
    '<div class="fs12-actions"><button class="btn btn-line btn-small" data-fs="reload" type="button" '+(loading||preview()?'disabled':'')+'>Atualizar documentos</button>'+
-   '<button class="btn btn-dark btn-small" data-fs="rescan" type="button" '+(loading||!!pop||!detail||preview()?'disabled':'')+'>Reprocessar valores dos 12 meses</button>'+
+   '<button class="btn btn-dark btn-small" data-fs="rescan" type="button" '+(loading||!!pop||!detail||preview()?'disabled':'')+'>Reprocessar valores do período</button>'+
    '<button class="btn btn-dark btn-small" data-fs="print" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir FS12</button>'+
    '<button class="btn btn-line btn-small" data-fs="print-totals" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir totais PGDAS-D</button>'+ 
-   '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar os 12 meses (CSV)</button>'+
+   '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar competências (CSV)</button>'+
    '<button class="btn btn-line btn-small" data-fs="formula" type="button" '+(!detail?'disabled':'')+'>Configurar Total PGDAS-D</button></div>';
   if(formulaOpen&&c&&detail){
    const selected=formulaTerms(formulaDraft),warnings=formulaWarnings(formulaDraft);
@@ -285,7 +287,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    const totalMonths=months.length,reportOk=months.filter(m=>m.noMovement===true||m.extraction?.report_status==="OK").length,
     fgtsOk=months.filter(m=>m.noMovement===true||m.extraction?.fgts_status==="OK"||fs12FgtsNotDue(m)).length;
    html+='<section class="fs12-workspace"><h2 class="fs12-subtitle">'+esc(c.legalName)+' · '+esc(c.cnpj||"")+'</h2>'+
-    '<div class="fs12-cards"><div class="fs12-card"><span>Competências da apuração</span><strong>'+totalMonths+'</strong></div>'+
+    '<div class="fs12-cards"><div class="fs12-card"><span>Competências disponíveis</span><strong>'+totalMonths+'</strong></div>'+
     '<div class="fs12-card"><span>Competências de folha identificadas</span><strong>'+reportOk+'/'+totalMonths+'</strong></div>'+
     '<div class="fs12-card"><span>Competências FGTS identificadas</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     ''+
@@ -306,7 +308,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      calculated.status==="error"?calculated.error:"Total da fórmula configurada";
     const partial=(field,total,...known)=>total!==null?money(total):known.some(Number.isSafeInteger)?money(known.filter(Number.isSafeInteger).reduce((a,b)=>a+b,0))+'<small class="fs12-pending-inline" title="'+esc(partialLabel(field)||"composição incompleta")+'">Parcial</small>':"—";
     const ex=m.extraction||{};
-    html+='<tr><td><strong>'+comp(m)+'</strong>'+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':'')+'</td>'+
+    html+='<tr><td><strong>'+comp(m)+'</strong>'+(m.inFactorR===false?'<small class="fs12-no-movement" title="Mês adicional de consulta, excluído da soma do Fator R">Consulta</small>':'')+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':'')+'</td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
      '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
@@ -327,7 +329,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     const a=aggregate(key);html+='<td title="'+a.count+'/12 competências com valor extraído">'+
      (a.count?money(a.sum):"—")+(a.count<12?' <small>('+a.count+'/12)</small>':'')+'</td>';
    }
-   const pgdas=months.map(formulaForMonth);
+   const pgdas=factorMonths().map(formulaForMonth);
    const valid=pgdas.filter(x=>x.status==="ok");
    const amount=valid.reduce((sum,x)=>sum+x.cents,0);
    html+='<td class="fs12-pgdas" title="'+valid.length+' das 12 competências com todos os campos da fórmula">'+
@@ -336,10 +338,10 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(pendingRows.length){
     html+='<section class="fs12-pending-list"><h3>Motivos das pendências por competência</h3><p class="fs12-note">Confira os documentos indicados. Após incluir ou corrigir os arquivos, clique em Atualizar documentos. Apenas campos usados na fórmula impedem o total PGDAS-D.</p>';
     for(const row of pendingRows){
-     html+='<details class="fs12-pending-month" open><summary><strong>'+esc(comp(row.m))+'</strong> · '+(row.calculated.status==="ok"?"PGDAS-D calculado; outros campos pendentes":"PGDAS-D pendente")+'</summary>';
+     html+='<details class="fs12-pending-month" open><summary><strong>'+esc(comp(row.m))+'</strong> · '+(row.m.inFactorR===false?"Competência adicional de consulta":row.calculated.status==="ok"?"PGDAS-D calculado; outros campos pendentes":"PGDAS-D pendente")+'</summary>';
      if(row.calculated.status==="error")html+='<p>'+esc(row.calculated.error||"Fórmula inválida")+'</p>';
      const blockedKeys=new Set(row.blocked.map(x=>x.key));
-     html+='<ul>'+row.issues.map(issue=>'<li><strong>'+esc(issue.label)+'</strong> — '+esc(issue.state)+(blockedKeys.has(issue.key)?' <strong>(impede PGDAS-D)</strong>':'')+
+     html+='<ul>'+row.issues.map(issue=>'<li><strong>'+esc(issue.label)+'</strong> — '+esc(issue.state)+(blockedKeys.has(issue.key)&&row.m.inFactorR!==false?' <strong>(impede PGDAS-D)</strong>':'')+
        (issue.reason?'<div>'+esc(issue.reason)+'</div>':'')+
        (issue.files.length?'<div>Arquivos localizados: '+esc(issue.files.join("; "))+'</div>':'')+
        '<div>'+esc(issue.action)+'</div></li>').join("")+'</ul></details>';
@@ -417,7 +419,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   if(preview()||loading||progress||!detail||!companyId)return;
   const key=m=>m.year+"-"+String(m.month).padStart(2,"0");
   const plan=new Map(monthly().map(m=>[key(m),fs12PendingGroups(m)]).filter(([,groups])=>groups.length));
-  if(!force&&!plan.size){toast("Nenhuma competência pendente. Use Reprocessar valores dos 12 meses para revisão geral.");return;}
+  if(!force&&!plan.size){toast("Nenhuma competência pendente. Use Reprocessar valores do período para revisão geral.");return;}
   const token=++jobToken,targetCompany=companyId,targetPa=pa;
   loading=true;error="";refresh();
   try{
@@ -736,7 +738,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     }
     refresh();
    }
-   if(token===jobToken)toast(plan?"Atualização das pendências concluída: "+todo.length+" competência(s).":force?"Reprocessamento dos 12 meses concluído.":"Levantamento automático concluído: "+todo.length+" competência(s).");
+   if(token===jobToken)toast(plan?"Atualização das pendências concluída: "+todo.length+" competência(s).":force?"Reprocessamento do período concluído.":"Levantamento automático concluído: "+todo.length+" competência(s).");
   }catch(e){
    if(token===jobToken){
     error="Leitura automática interrompida: "+(e?.message||"falha não identificada")+
@@ -754,7 +756,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    const blocked=calc.status==="missing"?fs12PendingReasons(m,calc.missing):[];
    const sumKnown=(...nums)=>{const known=nums.filter(Number.isSafeInteger);return known.length?known.reduce((a,b)=>a+b,0):null;};
    const annual=m.month===12?ex.cpp_13_totals:null;
-   return {label:comp(m),month:m.month,values:{...values,pgdas:calc.status==="ok"?calc.cents:null},
+   return {label:comp(m),month:m.month,inFactorR:m.inFactorR!==false,values:{...values,pgdas:calc.status==="ok"?calc.cents:null},
     partial:{vDoc:sumKnown(values.v,m.month===12?values.v13:null),
      cppEmployer:sumKnown(ex.cpp_darf_totals?.cppEmpresaCents,annual?.cppEmpresaCents),
      cppRat:sumKnown(ex.cpp_darf_totals?.cppRatCents,annual?.cppRatCents),
@@ -762,7 +764,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     issues,blockers:blocked.map(issue=>issue.key),error:calc.status==="error"?calc.error:""};
   });
   const totals=Object.fromEntries(["v","v13","vDoc","bfg","binss","fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(key=>[key,aggregate(key)]));
-  const valid=rows.filter(row=>Number.isSafeInteger(row.values.pgdas));
+  const valid=rows.filter(row=>row.inFactorR!==false&&Number.isSafeInteger(row.values.pgdas));
   totals.pgdas={count:valid.length,sum:valid.reduce((sum,row)=>sum+row.values.pgdas,0)};
   const office=offices().find(o=>o.id===(detail.company?.officeId||c.officeId||officeId));
   const period=rows.length?rows[0].label+" a "+rows.at(-1).label:periodLabel(pa);
@@ -791,13 +793,13 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   const rows=[header];
   for(const m of monthly()){
    const v=candidates(m);
-   rows.push([String(m.month).padStart(2,"0")+"/"+m.year,csvNumber(v.v),csvNumber(v.v13),
+   rows.push([String(m.month).padStart(2,"0")+"/"+m.year+(m.inFactorR===false?" (consulta; fora do Fator R)":""),csvNumber(v.v),csvNumber(v.v13),
     csvNumber(v.vDoc),csvNumber(v.bfg),csvNumber(v.binss),
     csvNumber(v.fgtsMensal),csvNumber(v.fgts13),csvNumber(v.fgtsGuide),
     csvNumber(v.cppEmployer),csvNumber(v.cppRat),csvNumber(v.cpp13),csvNumber(v.cppTotal),
     formulaForMonth(m).status==="ok"?csvNumber(formulaForMonth(m).cents):""]);
   }
-  const pgdas=monthly().map(formulaForMonth);
+  const pgdas=factorMonths().map(formulaForMonth);
   const valid=pgdas.filter(x=>x.status==="ok");
   rows.push(["TOTAL DOS 12 MESES",...["v","v13","vDoc","bfg","binss",
    "fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(k=>{

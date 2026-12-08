@@ -239,3 +239,13 @@ assert.deepEqual(fs12PendingGroups(only13),["annual"]);
 assert.equal(fs12GroupHasDocs(only13,"annual"),true);
 assert.equal(fs12GroupHasDocs(only13,"report"),false);
 console.log("FS12: atualização manual restrita a grupos pendentes — OK.");
+
+const extraMonth={...months[0],year:2025,month:10,inFactorR:false,extraction:{...months[0].extraction,report_totals:{vencimentosCents:999999},cpp_darf_totals:{cppEmpresaCents:999999,cppRatCents:0,cppTotalCents:999999}}};
+months.unshift(extraMonth);
+await fs12.load();
+const thirteen=fs12.page();
+assert.ok(thirteen.includes("OUT/2025")&&thirteen.includes("Mês adicional de consulta"));
+assert.ok(thirteen.match(/<tr class="fs12-total">[\s\S]*?<\/tr>/)?.[0].includes("2.572,50"),"Mês adicional não entra na soma dos doze meses");
+const extraPrint=buildFs12PrintDocument({mode:"totals",pa:"2026-12",rows:[{label:"NOV/2025",month:11,inFactorR:false,values:{pgdas:999999}},...monthRows],totals:{pgdas:{sum:1100000,count:12}}});
+assert.ok(extraPrint.includes("NOV/2025 *")&&extraPrint.includes("12/12")&&extraPrint.includes("não integra o total"));
+console.log("FS12: 13 competências para consulta e 12 para o Fator R — OK.");
