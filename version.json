@@ -1,5 +1,5 @@
 {
-  "version": "0.13.62",
+  "version": "0.13.63",
   "release": "2026-12-08",
-  "notes": "FS12: rotina de extração compartilhada entre portal e servidor; processamento automático sequencial, sem login, com fila e preservação de conferências."
+  "notes": "Exportação administrativa das retenções efetivamente vinculadas na DCTFWeb para conciliação no GAV Fiscal; FS12, Fator R e processamento automático anteriores preservados."
 }
