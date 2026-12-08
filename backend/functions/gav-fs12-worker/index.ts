@@ -20,9 +20,10 @@ async function info(id:string,token:string){
 // A tick reads one document group for one company. A DB lease prevents overlapping workers.
 const groupKeys:Record<string,string[]>={report:["report","receipt"],fgts:["fgts","fgtsDetail"],cpp:["dctf","darf"],annual:["annual13Report","annual13Receipt"],cpp13:["annual13Dctf","annual13FiscalReceipt","annual13Darf"]};
 const order=["report","fgts","cpp","annual","cpp13"];
-function signature(m:any,group:string){
+async function signature(m:any,group:string){
  const d=m.documents||{};
- return "v1|"+(groupKeys[group]||[]).flatMap(k=>(d[k]||[]).map((x:any)=>k+":"+x.id+":"+String(x.modifiedAt||""))).sort().join("|");
+ const value="v1|"+(groupKeys[group]||[]).flatMap(k=>(d[k]||[]).map((x:any)=>k+":"+x.id+":"+String(x.modifiedAt||""))).sort().join("|");
+ return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))).map(n=>n.toString(16).padStart(2,"0")).join("");
 }
 const currentPa=()=>{
  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit"}).formatToParts(new Date());
@@ -80,13 +81,14 @@ Deno.serve(async req=>{
   if(req.method!=="POST"||token.length<40||token.length>150||get(await db.rpc("gav_validate_drive_scheduler",{p_token:token}))!==true)return reply({error:"Não autorizado"},403);
   const body=await req.json();
   if(body.action!=="run")return reply({error:"Ação inválida"},400);
-  const claimed=get(await db.rpc("gav_fs12_worker_claim",{p_preferred_company:null}));
+  const preferred=typeof body.companyId==="string"&&/^[a-f0-9-]{36}$/i.test(body.companyId)?body.companyId:null;
+  const claimed=get(await db.rpc("gav_fs12_worker_claim",{p_preferred_company:preferred}));
   const claim=Array.isArray(claimed)?claimed[0]:claimed;
   if(!claim?.company_id)return reply({ok:true,state:"IDLE"});
   lease=claim.lease_token;pa=currentPa();
   attempts=claim.pa===pa?claim.attempts||{}:{};
   const companyId=claim.company_id;
-  const data=await fs12("company",{companyId,pa},req.headers);
+  const data=await fs12("company",{companyId,pa,leaseToken:lease},req.headers);
   const months=Array.isArray(data.months)?data.months:[];
   let job:any=null;
   // Current factor-R period first, additional consultation month last.
@@ -96,9 +98,9 @@ Deno.serve(async req=>{
    for(const group of order){
     if(!fs12GroupHasDocs(m,group)||(!pending.has(group)&&!fs12GroupStale(m,group,false)))continue;
     if(group==="fgts"&&!(m.documents?.fgts||[]).length)continue;
-    const key=m.key+"/"+group,sig=signature(m,group),previous=attempts[key];
+    const key=m.key+"/"+group,sig=await signature(m,group),previous=attempts[key];
     // Unchanged failed or already attempted groups wait 12 hours; new files retry promptly.
-    if(previous?.sig===sig&&Date.now()-Date.parse(previous.at)<12*3600000)continue;
+    if(previous?.sig===sig&&Date.now()-Date.parse(previous.at)<(previous.state==="DONE"?12*3600000:15*60000))continue;
     job={m,group,key,sig};break;
    }
    if(job)break;
@@ -107,15 +109,16 @@ Deno.serve(async req=>{
    get(await db.rpc("gav_fs12_worker_finish",{p_token:lease,p_pa:pa,p_attempts:attempts,p_continue:false,p_status:"CONCLUIDO"}));
    lease=null;return reply({ok:true,state:"COMPANY_DONE",companyId});
   }
-  attempts[job.key]={sig:job.sig,at:new Date().toISOString()};
+  attempts[job.key]={sig:job.sig,at:new Date().toISOString(),state:"RUNNING"};
   if(get(await db.rpc("gav_fs12_worker_attempt",{p_token:lease,p_pa:pa,p_attempts:attempts}))!==true)throw Error("Lease expirado");
   const access=await googleToken();
   const read=await readFs12Row({m:job.m,groups:[job.group],targetCompany:companyId,readPages:(id:string,type:string,c:string)=>readPages(id,type,c,access),isDriveFailure:(e:any)=>/Drive|Google|token|401|403|409/.test(e?.message||"")});
   if(get(await db.rpc("gav_fs12_worker_valid_lease",{p_token:lease}))!==true)throw Error("Lease expirado");
-  const saved=await fs12("saveExtractionBatch",{companyId,pa,rows:[read]},req.headers);
+  const saved=await fs12("saveExtractionBatch",{companyId,pa,leaseToken:lease,rows:[read]},req.headers);
+  attempts[job.key]={sig:job.sig,at:new Date().toISOString(),state:"DONE"};
   const statusKey:Record<string,string>={report:"reportStatus",fgts:"fgtsStatus",cpp:"cppDarfStatus",annual:"decimo13Status",cpp13:"cpp13Status"};
   const state=String((read as any)[statusKey[job.group]]||"NO_TOTAL");
-  get(await db.rpc("gav_fs12_worker_finish",{p_token:lease,p_pa:pa,p_attempts:attempts,p_continue:true,p_status:state}));
+  if(get(await db.rpc("gav_fs12_worker_finish",{p_token:lease,p_pa:pa,p_attempts:attempts,p_continue:true,p_status:state}))!==true)throw Error("Não foi possível finalizar a etapa");
   lease=null;return reply({ok:true,state:"PROCESSED",companyId,period:job.m.key,group:job.group,readStatus:state,saved:saved.saved});
  }catch(e){
   if(lease){try{await db.rpc("gav_fs12_worker_finish",{p_token:lease,p_pa:pa,p_attempts:attempts,p_continue:false,p_status:"ERRO"});}catch(_){}}

@@ -198,6 +198,8 @@ Deno.serve(async(req:Request)=>{
      deny("Ação automática não permitida.",403);
    const scopedId=String(body.companyId||"");
    if(!/^[a-f0-9-]{36}$/i.test(scopedId))deny("Empresa inválida.",400);
+   const lease=String(body.leaseToken||"");
+   if(!/^[a-f0-9-]{36}$/i.test(lease)||!checked(await db.from("gav_fs12_worker_lock").select("singleton").eq("singleton",true).eq("current_company_id",scopedId).eq("lease_token",lease).gt("lease_until",new Date().toISOString()).maybeSingle()))deny("Execução automática sem trava válida.",403);
    const link=checked(await db.from("gav_drive_folders").select("id,auto_publish_new")
      .eq("company_id",scopedId).eq("is_active",true).limit(1).maybeSingle());
    if(!link)deny("Empresa sem pasta vinculada.",403);
