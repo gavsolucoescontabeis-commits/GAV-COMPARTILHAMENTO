@@ -177,3 +177,35 @@ await fs12.load();
 assert.ok(fs12.page().includes("2.572,50"),"Fórmula persiste ao recarregar o período/empresa");
 
 console.log("FS12: prévia anual 13º e CPP/RAT por mês sem dupla contagem — OK.");
+
+
+// Impressão: usa a empresa, apuração e fórmula efetivamente carregadas.
+let printClick,reportHtml="",printCalls=0,closeCalls=0;
+const printEvents={};
+const prevWindow=globalThis.window;
+try{
+ globalThis.window={open:()=>({opener:{},document:{
+  open:()=>{},write:html=>{reportHtml=html;},close:()=>{},
+  getElementById:id=>({addEventListener:(_event,fn)=>{printEvents[id]=fn;}})
+ },focus:()=>{},print:()=>{printCalls++;},close:()=>{closeCalls++;}})};
+ fs12.attach({querySelector:()=>null,querySelectorAll:sel=>sel==="[data-fs]"?[{
+  dataset:{fs:"print"},addEventListener:(_event,fn)=>{printClick=fn;}
+ }]:[]});
+ assert.equal(typeof printClick,"function");
+ assert.ok(fs12.page().includes('data-fs="print"'));
+ printClick();
+ assert.ok(reportHtml.includes("@page{size:A4 landscape"));
+ assert.ok(reportHtml.includes("EMPRESA FICTÍCIA"));
+ assert.ok(reportHtml.includes("CPP_EMPRESA + RAT"));
+ assert.ok(reportHtml.includes("2.572,50"),"Impressão utiliza a fórmula salva");
+ assert.ok(reportHtml.includes("NOV/2025 a OUT/2026"));
+ assert.ok(reportHtml.includes("11/2026"));
+ assert.ok(!reportHtml.includes("Reprocessar valores dos 12 meses"));
+ assert.ok(reportHtml.includes("Imprimir / Salvar PDF"));
+ assert.equal((reportHtml.match(/<thead><tr>[\s\S]*?<\/tr><\/thead>/)?.[0].match(/<th>/g)||[]).length,14);
+ printEvents["fs12-print-confirm"]();
+ assert.equal(printCalls,1);
+ printEvents["fs12-print-close"]();
+ assert.equal(closeCalls,1);
+}finally{globalThis.window=prevWindow;}
+console.log("FS12: impressão isolada, período, fórmula e comandos de impressão — OK.");

@@ -1,5 +1,5 @@
 {
-  "version": "0.13.56",
-  "release": "2026-12-07",
-  "notes": "FS12: DARF completo suficiente sem DCTFWeb, composição reconciliada e códigos ausentes restritos à guia; fallback fiscal e diagnósticos."
+  "version": "0.13.57",
+  "release": "2026-12-08",
+  "notes": "FS12: impressão e salvamento em PDF da empresa e apuração selecionadas, em A4 paisagem, com totais, fórmula e motivos de pendências."
 }
