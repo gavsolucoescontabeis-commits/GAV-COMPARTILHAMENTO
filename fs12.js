@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.61";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.62";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -128,6 +128,245 @@ export function buildFs12PrintDocument({company={},office="",pa="",period="",for
   '<p class="legend">— = sem valor identificado ou não se aplica. Parcial = somente valores já identificados. O total PGDAS-D considera apenas competências com todos os campos da fórmula.</p>')+
   (rows.some(row=>row.inFactorR===false)?'<p class="legend">* Competência adicional para consulta; não integra o total dos 12 meses do Fator R.</p>':'')+
   '<footer class="footer">GAV Compartilhamento · Relatório documental. Valores extraídos de documentos disponíveis; emissão de guia não comprova pagamento.</footer></main></body></html>';
+}
+
+export function fs12GroupStale(m,type,admin=false){
+ const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+ const isComplete=d=>/DECLARACAO\s*COMPLETA/.test(className(d.name));
+ const isSummary=d=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
+  if(m.noMovement===true)return false;
+  const ex=m.extraction,d=m.documents||{};
+  if(!ex)return true;
+  const changed=(id,modified,doc)=>{
+   if(!admin&&id&&!doc)return false;
+   return String(id||"")!==String(doc?.id||"")||String(modified||"")!==String(doc?.modifiedAt||"");
+  };
+  if(type==="report"){
+   const reports=d.report||[],receipts=d.receipt||[],saved=ex.report_sources||[];
+   if(!admin&&ex.report_status==="OK"&&saved.some(s=>![...reports,...receipts].some(x=>x.id===s.id)))return false;
+   const sources=ex.report_source_kind==="REPORT"&&ex.report_status==="OK"?reports.slice(0,1):[...reports.slice(0,1),...receipts];
+   const signature=files=>files.map(x=>String(x.id)+":"+String(x.modifiedAt||"")).sort().join("|");
+   return signature(sources)!==signature(saved)||(sources.length>0&&(ex.report_status!=="OK"||!Number.isSafeInteger(ex.report_totals?.vencimentosCents)));
+  }
+  if(type==="fgts"){
+   const guide=d.fgts?.[0],detail=d.fgtsDetail?.[0];
+   if(!admin&&((ex.fgts_document_id&&!guide)||(ex.fgts_detail_document_id&&!detail)))return false;
+   return changed(ex.fgts_document_id,ex.fgts_modified_at,guide)||changed(ex.fgts_detail_document_id,ex.fgts_detail_modified_at,detail)||
+    (!!guide&&(ex.fgts_status!=="OK"||!Number.isSafeInteger(ex.fgts_totals?.fgtsGuiaCents)))||
+    (!!guide&&!!detail&&ex.fgts_detail_status!=="VERIFIED");
+  }
+  const dctfDocs=annual=>((annual?d.annual13Dctf:d.dctf)||[]).filter(x=>isComplete(x)||isSummary(x));
+  if(type==="cpp"||type==="cpp13"){
+   if(type==="cpp13"&&m.month!==12)return false;
+   const annual=type==="cpp13",prefix=annual?"cpp_13_darf":"cpp_darf",status=annual?ex.cpp_13_status:ex.cpp_darf_status;
+   const docs=[...(annual?d.annual13Darf||[]:d.darf||[]),...dctfDocs(annual)];
+   const saved=docs.find(x=>x.id===ex[prefix+"_document_id"]);
+   if(!admin&&ex[prefix+"_document_id"]&&!saved&&status==="OK")return false;
+   const reason=annual?ex.cpp_13_reason:ex.cpp_darf_reason;
+   const newerDeclaration=dctfDocs(annual).some(x=>Date.parse(x.modifiedAt||"")>Date.parse(ex.updated_at||""));
+   const preferDeclaration=dctfDocs(annual).length>0&&(!/Declaração completa DCTFWeb|DCTFWeb: débito original|DARF: composição integral reconciliada/.test(reason||"")||(annual&&!String(reason||"").includes("[anual v7]")&&!String(reason||"").includes("DARF: composição integral reconciliada")));
+   return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved)||preferDeclaration||newerDeclaration)||
+    (!docs.length&&!!ex[prefix+"_document_id"]&&admin);
+  }
+  if(type==="annual"){
+   if(m.month!==12)return false;
+   const docs=[...(d.annual13Report||[]),...(d.annual13Receipt||[])],saved=docs.find(x=>x.id===ex.decimo13_document_id);
+   if(!admin&&ex.decimo13_document_id&&!saved)return false;
+   const needRevision=!String(ex.decimo13_reason||"").includes("[anual v7]");
+   const newer=docs.some(x=>Date.parse(x.modifiedAt||"")>Date.parse(ex.updated_at||""));
+   return !!docs.length&&(ex.decimo13_status!=="OK"||!saved||changed(ex.decimo13_document_id,ex.decimo13_modified_at,saved)||needRevision||newer)||
+    (!docs.length&&!!ex.decimo13_document_id&&admin);
+  }
+  return false;
+ }
+
+// Shared extractor: browser and server use identical document rules.
+export async function readFs12Row({m,groups,readPages,targetCompany,isDriveFailure}){
+ const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+ const isComplete=d=>/DECLARACAO\s*COMPLETA/.test(className(d.name));
+ const isSummary=d=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
+ const shouldRead=type=>groups.includes(type);
+    const current=m.extraction||{};
+    const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,processedGroups:groups,
+     reportDocumentId:current.report_document_id||null,reportStatus:current.report_status||"NO_FILE",
+     reportTotals:current.report_totals||{},reportReason:current.report_reason||"",
+     fgtsDocumentId:current.fgts_document_id||null,fgtsStatus:current.fgts_status||"NO_FILE",
+     fgtsTotals:current.fgts_totals||{},fgtsReason:current.fgts_reason||"",
+     fgtsDetailDocumentId:current.fgts_detail_document_id||null,
+     fgtsDetailStatus:current.fgts_detail_status||"NO_FILE",
+     fgtsDetailTotals:current.fgts_detail_totals||{},
+     decimo13DocumentId:current.decimo13_document_id||null,
+     decimo13Status:current.decimo13_status||"NO_FILE",
+     decimo13Totals:current.decimo13_totals||{},
+     decimo13Reason:current.decimo13_reason||"",
+     cppDarfDocumentId:current.cpp_darf_document_id||null,
+     cppDarfStatus:current.cpp_darf_status||"NO_FILE",
+     cppDarfTotals:current.cpp_darf_totals||{},
+     cppDarfReason:current.cpp_darf_reason||"",
+     cpp13DarfDocumentId:current.cpp_13_darf_document_id||null,
+     cpp13Status:current.cpp_13_status||"NO_FILE",
+     cpp13Totals:current.cpp_13_totals||{},
+     cpp13Reason:current.cpp_13_reason||""};
+    // Folha: primeiro o relatório geral; se ausente/ilegível, usar recibos.
+    if(shouldRead("report")){
+     const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
+     const report=reports[0]||null;
+     const sources=report?[report,...receipts]:receipts;
+     row.reportSourceIds=sources.map(d=>d.id);
+     row.reportSourceKind=report?"REPORT":receipts.length?"RECEIPTS":"NONE";
+     row.reportDocumentId=report?.id||receipts[0]?.id||null;
+     row.reportTotals={};
+     if(!sources.length){
+      row.reportStatus="NO_FILE";row.reportReason="Não há relatório geral ou recibo salarial indexado.";
+     }else{
+      let reportRead=null;
+      try{
+       if(report){
+        reportRead=parseFolha(await readPages(report.id,"report",targetCompany));
+       }
+       if(reportRead?.status==="OK"){
+        row.reportStatus="OK";row.reportTotals=reportRead.totals;
+        row.reportReason=reportRead.reason;row.reportSourceKind="REPORT";
+        row.reportSourceIds=[report.id];
+       }else if(receipts.length){
+        const files=[];
+        for(const doc of receipts){
+         files.push({id:doc.id,name:doc.name,pages:await readPages(doc.id,"receipt",targetCompany)});
+        }
+        const found=parseRecibos(files,{year:m.year,month:m.month});
+        row.reportStatus=found.status;row.reportTotals=found.totals;
+        row.reportReason=found.reason+(report?" Resumo da folha não legível; usado fallback.":"");
+        if(found.status==="OK"){
+         row.reportSourceKind="RECEIPTS";
+         row.reportDocumentId=found.sources[0];
+        }
+       }else{
+        row.reportStatus=reportRead?.status||"NO_TOTAL";
+        row.reportReason=reportRead?.reason||"Relatório da folha ilegível e sem recibos salariais.";
+       }
+      }catch(e){
+       if(isDriveFailure(e))throw e;
+       row.reportStatus="ERROR";row.reportTotals={};
+       row.reportReason=String(e?.message||"Falha ao ler os documentos salariais.").slice(0,400);
+      }
+     }
+    }else{
+     row.reportSourceKind=current.report_source_kind||"NONE";
+     row.reportSourceIds=(current.report_sources||[]).map(x=>x.id).filter(Boolean);
+    }
+    // FGTS é independente das remunerações e dos recibos.
+    if(shouldRead("fgts")){
+     const doc=m.documents?.fgts?.[0]||null;
+     const detailDoc=m.documents?.fgtsDetail?.[0]||null;
+     row.fgtsDocumentId=doc?.id||null;row.fgtsTotals={};
+     row.fgtsDetailDocumentId=detailDoc?.id||null;
+     row.fgtsDetailStatus=detailDoc?"UNVERIFIED":"NO_FILE";
+     row.fgtsDetailTotals={};
+     if(!doc){
+      row.fgtsStatus="NO_FILE";row.fgtsReason="Guia do FGTS não localizada.";
+     }else{
+      try{
+       const found=parseFgts(await readPages(doc.id,"fgts",targetCompany));
+       row.fgtsStatus=found.status;row.fgtsTotals=found.totals;
+       row.fgtsReason=found.reason;
+       if(found.status==="OK"&&detailDoc){
+        try{
+         const detail=parseFgtsDetalhe(
+          await readPages(detailDoc.id,"fgtsDetail",targetCompany),
+          found.totals.fgtsPrincipalCents??found.totals.fgtsGuiaCents);
+         row.fgtsDetailStatus=detail.status;
+         row.fgtsDetailTotals=detail.totals;
+        }catch(detailError){
+         if(isDriveFailure(detailError))throw detailError;
+         row.fgtsDetailStatus="ERROR";
+        }
+       }
+      }catch(e){
+       if(isDriveFailure(e))throw e;
+       row.fgtsStatus="ERROR";row.fgtsReason=String(e?.message||"Falha ao ler a guia do FGTS.").slice(0,400);
+      }
+     }
+    }
+    const readCpp=async(annual)=>{
+     const docs=annual?m.documents?.annual13Darf||[]:m.documents?.darf||[];
+     const fiscal=annual?m.documents?.annual13Dctf||[]:m.documents?.dctf||[];
+     const order=list=>[...list].sort((a,b)=>String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
+     const complete=order(fiscal.filter(isComplete)),summaries=order(fiscal.filter(isSummary));
+     const expected={year:m.year,month:annual?13:m.month};
+     const parsed=[];
+     let best={id:null,status:"NO_FILE",totals:{},reason:"Documento previdenciário não localizado."};
+     for(const [list,parser] of [[complete,parseCppDctfComplete],[summaries,parseCppDctf]]){
+      for(const doc of list){
+       try{
+        const pages=await readPages(doc.id,"dctf",targetCompany);
+        let used=pages,result=parser(pages,expected);
+        if(parser===parseCppDctfComplete&&result.status!=="OK"){
+         const altPages=pages.map(p=>({...p,lines:p.stream||p.lines}));
+         const alt=parser(altPages,expected);
+         if(alt.status==="OK"||(result.status==="NO_TOTAL"&&alt.status==="PARTIAL")){used=altPages;result=alt;}
+        }
+        if(result.status==="OK"||result.status==="PARTIAL"){
+         const identity=dctfIdentity(used);
+         parsed.push({id:doc.id,...result,...identity,modifiedAt:doc.modifiedAt,complete:parser===parseCppDctfComplete,pages:used});
+        }else if(best.status==="NO_FILE")best={id:doc.id,...result};
+       }catch(e){if(isDriveFailure(e))throw e;if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
+      }
+     }
+     if(parsed.length){
+      parsed.sort((a,b)=>String(b.transmission||b.modifiedAt||"").localeCompare(String(a.transmission||a.modifiedAt||""))||Number(b.complete)-Number(a.complete));
+      const latest=parsed[0];
+      const same=parsed.filter(p=>latest.receipt&&p.receipt===latest.receipt);
+      let chosen=same.find(p=>p.complete&&p.status==="OK")||same.find(p=>p.status==="OK")||same.find(p=>p.complete)||latest;
+      if(annual&&chosen.status==="PARTIAL"&&chosen.complete){
+       for(const receipt of m.documents?.annual13FiscalReceipt||[]){
+        try{
+         const rp=await readPages(receipt.id,"dctf",targetCompany);
+         let confirmed=confirmCppAbsence(chosen.pages,rp,expected,chosen);
+         if(confirmed.status!=="OK")confirmed=confirmCppAbsence(chosen.pages,rp.map(p=>({...p,lines:p.stream||p.lines})),expected,chosen);
+         if(confirmed.status==="OK"){chosen=confirmed;break;}
+        }catch(e){if(isDriveFailure(e))throw e;}
+       }
+      }
+      const selected={id:chosen.id,status:chosen.status,totals:chosen.totals,reason:chosen.reason+(annual?" [anual v7]":"")+(chosen.transmission?" Transmissão "+chosen.transmission: "")};
+      if(chosen.status==="OK")return selected;
+      best=selected;
+     }
+     for(const doc of order(docs)){
+      try{
+       const pages=await readPages(doc.id,"darf",targetCompany);
+       const result=parseCppDarf(pages,expected);
+       if(result.status==="OK"){
+        // Do not discard known, different assessed amounts from a partially read declaration.
+        const conflict=parsed.length&&["cppEmpresaCents","cppRatCents"].some(k=>Number.isSafeInteger(best.totals?.[k])&&best.totals[k]!==result.totals[k]);
+        if(!conflict)return {id:doc.id,...result};
+        best.reason+=" DARF localizado, mas principal da guia difere dos débitos apurados identificados.";
+       }else if((result.status==="PARTIAL"&&!parsed.length)||best.status==="NO_FILE")best={id:doc.id,...result};
+      }catch(e){if(isDriveFailure(e))throw e;if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
+     }
+     return best;
+    };
+    if(shouldRead("cpp")){
+     const result=await readCpp(false);
+     row.cppDarfDocumentId=result.id;row.cppDarfStatus=result.status;row.cppDarfTotals=result.totals;row.cppDarfReason=result.reason;
+    }
+    if(shouldRead("annual")){
+     const docs=[...(m.documents?.annual13Report||[]).map(d=>({...d,receipt:false})),...(m.documents?.annual13Receipt||[]).map(d=>({...d,receipt:true}))];
+     let result={id:null,status:"NO_FILE",totals:{},reason:"Folha anual do 13º não localizada."};
+     for(const doc of docs){
+      try{
+       const pages=await readPages(doc.id,doc.receipt?"receipt":"report",targetCompany);
+       const read=doc.receipt?parseRecibos13(pages,m.year):parseFolha13(pages,m.year);
+       result={id:doc.id,...read,reason:read.reason+" [anual v7]"};if(read.status==="OK")break;
+      }catch(e){if(isDriveFailure(e))throw e;result={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
+     }
+     row.decimo13DocumentId=result.id;row.decimo13Status=result.status;row.decimo13Totals=result.totals;row.decimo13Reason=result.reason;
+    }
+    if(shouldRead("cpp13")){
+     const result=await readCpp(true);
+     row.cpp13DarfDocumentId=result.id;row.cpp13Status=result.status;row.cpp13Totals=result.totals;row.cpp13Reason=result.reason;
+    }
+
+ return row;
 }
 
 export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}){
@@ -439,53 +678,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   }finally{if(token===jobToken){loading=false;refresh();}}
   if(token===jobToken)await extractMissing(token,force,force?null:plan);
  }
- function stale(m,type){
-  if(m.noMovement===true)return false;
-  const ex=m.extraction,d=m.documents||{};
-  if(!ex)return true;
-  const admin=context().admin===true;
-  const changed=(id,modified,doc)=>{
-   if(!admin&&id&&!doc)return false;
-   return String(id||"")!==String(doc?.id||"")||String(modified||"")!==String(doc?.modifiedAt||"");
-  };
-  if(type==="report"){
-   const reports=d.report||[],receipts=d.receipt||[],saved=ex.report_sources||[];
-   if(!admin&&ex.report_status==="OK"&&saved.some(s=>![...reports,...receipts].some(x=>x.id===s.id)))return false;
-   const sources=ex.report_source_kind==="REPORT"&&ex.report_status==="OK"?reports.slice(0,1):[...reports.slice(0,1),...receipts];
-   const signature=files=>files.map(x=>String(x.id)+":"+String(x.modifiedAt||"")).sort().join("|");
-   return signature(sources)!==signature(saved)||(sources.length>0&&(ex.report_status!=="OK"||!Number.isSafeInteger(ex.report_totals?.vencimentosCents)));
-  }
-  if(type==="fgts"){
-   const guide=d.fgts?.[0],detail=d.fgtsDetail?.[0];
-   if(!admin&&((ex.fgts_document_id&&!guide)||(ex.fgts_detail_document_id&&!detail)))return false;
-   return changed(ex.fgts_document_id,ex.fgts_modified_at,guide)||changed(ex.fgts_detail_document_id,ex.fgts_detail_modified_at,detail)||
-    (!!guide&&(ex.fgts_status!=="OK"||!Number.isSafeInteger(ex.fgts_totals?.fgtsGuiaCents)))||
-    (!!guide&&!!detail&&ex.fgts_detail_status!=="VERIFIED");
-  }
-  const dctfDocs=annual=>((annual?d.annual13Dctf:d.dctf)||[]).filter(x=>isComplete(x)||isSummary(x));
-  if(type==="cpp"||type==="cpp13"){
-   if(type==="cpp13"&&m.month!==12)return false;
-   const annual=type==="cpp13",prefix=annual?"cpp_13_darf":"cpp_darf",status=annual?ex.cpp_13_status:ex.cpp_darf_status;
-   const docs=[...(annual?d.annual13Darf||[]:d.darf||[]),...dctfDocs(annual)];
-   const saved=docs.find(x=>x.id===ex[prefix+"_document_id"]);
-   if(!admin&&ex[prefix+"_document_id"]&&!saved&&status==="OK")return false;
-   const reason=annual?ex.cpp_13_reason:ex.cpp_darf_reason;
-   const newerDeclaration=dctfDocs(annual).some(x=>Date.parse(x.modifiedAt||"")>Date.parse(ex.updated_at||""));
-   const preferDeclaration=dctfDocs(annual).length>0&&(!/Declaração completa DCTFWeb|DCTFWeb: débito original|DARF: composição integral reconciliada/.test(reason||"")||(annual&&!String(reason||"").includes("[anual v7]")&&!String(reason||"").includes("DARF: composição integral reconciliada")));
-   return !!docs.length&&(status!=="OK"||!saved||changed(ex[prefix+"_document_id"],ex[prefix+"_modified_at"],saved)||preferDeclaration||newerDeclaration)||
-    (!docs.length&&!!ex[prefix+"_document_id"]&&admin);
-  }
-  if(type==="annual"){
-   if(m.month!==12)return false;
-   const docs=[...(d.annual13Report||[]),...(d.annual13Receipt||[])],saved=docs.find(x=>x.id===ex.decimo13_document_id);
-   if(!admin&&ex.decimo13_document_id&&!saved)return false;
-   const needRevision=!String(ex.decimo13_reason||"").includes("[anual v7]");
-   const newer=docs.some(x=>Date.parse(x.modifiedAt||"")>Date.parse(ex.updated_at||""));
-   return !!docs.length&&(ex.decimo13_status!=="OK"||!saved||changed(ex.decimo13_document_id,ex.decimo13_modified_at,saved)||needRevision||newer)||
-    (!docs.length&&!!ex.decimo13_document_id&&admin);
-  }
-  return false;
- }
+ function stale(m,type){return fs12GroupStale(m,type,context().admin===true);}
  async function pdfLib(){
   if(window.pdfjsLib)return window.pdfjsLib;
   if(!pdfLibraryPromise)pdfLibraryPromise=new Promise((resolve,reject)=>{
@@ -542,188 +735,9 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   try{
    for(const {m,groups} of todo){
     if(token!==jobToken)return;
-    const shouldRead=type=>groups.includes(type);
     progress.message="Lendo "+comp(m)+" · "+detail.company.legalName;
     refresh();
-    const current=m.extraction||{};
-    const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,processedGroups:groups,
-     reportDocumentId:current.report_document_id||null,reportStatus:current.report_status||"NO_FILE",
-     reportTotals:current.report_totals||{},reportReason:current.report_reason||"",
-     fgtsDocumentId:current.fgts_document_id||null,fgtsStatus:current.fgts_status||"NO_FILE",
-     fgtsTotals:current.fgts_totals||{},fgtsReason:current.fgts_reason||"",
-     fgtsDetailDocumentId:current.fgts_detail_document_id||null,
-     fgtsDetailStatus:current.fgts_detail_status||"NO_FILE",
-     fgtsDetailTotals:current.fgts_detail_totals||{},
-     decimo13DocumentId:current.decimo13_document_id||null,
-     decimo13Status:current.decimo13_status||"NO_FILE",
-     decimo13Totals:current.decimo13_totals||{},
-     decimo13Reason:current.decimo13_reason||"",
-     cppDarfDocumentId:current.cpp_darf_document_id||null,
-     cppDarfStatus:current.cpp_darf_status||"NO_FILE",
-     cppDarfTotals:current.cpp_darf_totals||{},
-     cppDarfReason:current.cpp_darf_reason||"",
-     cpp13DarfDocumentId:current.cpp_13_darf_document_id||null,
-     cpp13Status:current.cpp_13_status||"NO_FILE",
-     cpp13Totals:current.cpp_13_totals||{},
-     cpp13Reason:current.cpp_13_reason||""};
-    // Folha: primeiro o relatório geral; se ausente/ilegível, usar recibos.
-    if(shouldRead("report")){
-     const reports=m.documents?.report||[],receipts=m.documents?.receipt||[];
-     const report=reports[0]||null;
-     const sources=report?[report,...receipts]:receipts;
-     row.reportSourceIds=sources.map(d=>d.id);
-     row.reportSourceKind=report?"REPORT":receipts.length?"RECEIPTS":"NONE";
-     row.reportDocumentId=report?.id||receipts[0]?.id||null;
-     row.reportTotals={};
-     if(!sources.length){
-      row.reportStatus="NO_FILE";row.reportReason="Não há relatório geral ou recibo salarial indexado.";
-     }else{
-      let reportRead=null;
-      try{
-       if(report){
-        reportRead=parseFolha(await readPages(report.id,"report",targetCompany));
-       }
-       if(reportRead?.status==="OK"){
-        row.reportStatus="OK";row.reportTotals=reportRead.totals;
-        row.reportReason=reportRead.reason;row.reportSourceKind="REPORT";
-        row.reportSourceIds=[report.id];
-       }else if(receipts.length){
-        const files=[];
-        for(const doc of receipts){
-         files.push({id:doc.id,name:doc.name,pages:await readPages(doc.id,"receipt",targetCompany)});
-        }
-        const found=parseRecibos(files,{year:m.year,month:m.month});
-        row.reportStatus=found.status;row.reportTotals=found.totals;
-        row.reportReason=found.reason+(report?" Resumo da folha não legível; usado fallback.":"");
-        if(found.status==="OK"){
-         row.reportSourceKind="RECEIPTS";
-         row.reportDocumentId=found.sources[0];
-        }
-       }else{
-        row.reportStatus=reportRead?.status||"NO_TOTAL";
-        row.reportReason=reportRead?.reason||"Relatório da folha ilegível e sem recibos salariais.";
-       }
-      }catch(e){
-       if(isDriveFailure(e))throw e;
-       row.reportStatus="ERROR";row.reportTotals={};
-       row.reportReason=String(e?.message||"Falha ao ler os documentos salariais.").slice(0,400);
-      }
-     }
-    }else{
-     row.reportSourceKind=current.report_source_kind||"NONE";
-     row.reportSourceIds=(current.report_sources||[]).map(x=>x.id).filter(Boolean);
-    }
-    // FGTS é independente das remunerações e dos recibos.
-    if(shouldRead("fgts")){
-     const doc=m.documents?.fgts?.[0]||null;
-     const detailDoc=m.documents?.fgtsDetail?.[0]||null;
-     row.fgtsDocumentId=doc?.id||null;row.fgtsTotals={};
-     row.fgtsDetailDocumentId=detailDoc?.id||null;
-     row.fgtsDetailStatus=detailDoc?"UNVERIFIED":"NO_FILE";
-     row.fgtsDetailTotals={};
-     if(!doc){
-      row.fgtsStatus="NO_FILE";row.fgtsReason="Guia do FGTS não localizada.";
-     }else{
-      try{
-       const found=parseFgts(await readPages(doc.id,"fgts",targetCompany));
-       row.fgtsStatus=found.status;row.fgtsTotals=found.totals;
-       row.fgtsReason=found.reason;
-       if(found.status==="OK"&&detailDoc){
-        try{
-         const detail=parseFgtsDetalhe(
-          await readPages(detailDoc.id,"fgtsDetail",targetCompany),
-          found.totals.fgtsPrincipalCents??found.totals.fgtsGuiaCents);
-         row.fgtsDetailStatus=detail.status;
-         row.fgtsDetailTotals=detail.totals;
-        }catch(detailError){
-         if(isDriveFailure(detailError))throw detailError;
-         row.fgtsDetailStatus="ERROR";
-        }
-       }
-      }catch(e){
-       if(isDriveFailure(e))throw e;
-       row.fgtsStatus="ERROR";row.fgtsReason=String(e?.message||"Falha ao ler a guia do FGTS.").slice(0,400);
-      }
-     }
-    }
-    const readCpp=async(annual)=>{
-     const docs=annual?m.documents?.annual13Darf||[]:m.documents?.darf||[];
-     const fiscal=annual?m.documents?.annual13Dctf||[]:m.documents?.dctf||[];
-     const order=list=>[...list].sort((a,b)=>String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
-     const complete=order(fiscal.filter(isComplete)),summaries=order(fiscal.filter(isSummary));
-     const expected={year:m.year,month:annual?13:m.month};
-     const parsed=[];
-     let best={id:null,status:"NO_FILE",totals:{},reason:"Documento previdenciário não localizado."};
-     for(const [list,parser] of [[complete,parseCppDctfComplete],[summaries,parseCppDctf]]){
-      for(const doc of list){
-       try{
-        const pages=await readPages(doc.id,"dctf",targetCompany);
-        let used=pages,result=parser(pages,expected);
-        if(parser===parseCppDctfComplete&&result.status!=="OK"){
-         const altPages=pages.map(p=>({...p,lines:p.stream||p.lines}));
-         const alt=parser(altPages,expected);
-         if(alt.status==="OK"||(result.status==="NO_TOTAL"&&alt.status==="PARTIAL")){used=altPages;result=alt;}
-        }
-        if(result.status==="OK"||result.status==="PARTIAL"){
-         const identity=dctfIdentity(used);
-         parsed.push({id:doc.id,...result,...identity,modifiedAt:doc.modifiedAt,complete:parser===parseCppDctfComplete,pages:used});
-        }else if(best.status==="NO_FILE")best={id:doc.id,...result};
-       }catch(e){if(isDriveFailure(e))throw e;if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
-      }
-     }
-     if(parsed.length){
-      parsed.sort((a,b)=>String(b.transmission||b.modifiedAt||"").localeCompare(String(a.transmission||a.modifiedAt||""))||Number(b.complete)-Number(a.complete));
-      const latest=parsed[0];
-      const same=parsed.filter(p=>latest.receipt&&p.receipt===latest.receipt);
-      let chosen=same.find(p=>p.complete&&p.status==="OK")||same.find(p=>p.status==="OK")||same.find(p=>p.complete)||latest;
-      if(annual&&chosen.status==="PARTIAL"&&chosen.complete){
-       for(const receipt of m.documents?.annual13FiscalReceipt||[]){
-        try{
-         const rp=await readPages(receipt.id,"dctf",targetCompany);
-         let confirmed=confirmCppAbsence(chosen.pages,rp,expected,chosen);
-         if(confirmed.status!=="OK")confirmed=confirmCppAbsence(chosen.pages,rp.map(p=>({...p,lines:p.stream||p.lines})),expected,chosen);
-         if(confirmed.status==="OK"){chosen=confirmed;break;}
-        }catch(e){if(isDriveFailure(e))throw e;}
-       }
-      }
-      const selected={id:chosen.id,status:chosen.status,totals:chosen.totals,reason:chosen.reason+(annual?" [anual v7]":"")+(chosen.transmission?" Transmissão "+chosen.transmission: "")};
-      if(chosen.status==="OK")return selected;
-      best=selected;
-     }
-     for(const doc of order(docs)){
-      try{
-       const pages=await readPages(doc.id,"darf",targetCompany);
-       const result=parseCppDarf(pages,expected);
-       if(result.status==="OK"){
-        // Do not discard known, different assessed amounts from a partially read declaration.
-        const conflict=parsed.length&&["cppEmpresaCents","cppRatCents"].some(k=>Number.isSafeInteger(best.totals?.[k])&&best.totals[k]!==result.totals[k]);
-        if(!conflict)return {id:doc.id,...result};
-        best.reason+=" DARF localizado, mas principal da guia difere dos débitos apurados identificados.";
-       }else if((result.status==="PARTIAL"&&!parsed.length)||best.status==="NO_FILE")best={id:doc.id,...result};
-      }catch(e){if(isDriveFailure(e))throw e;if(best.status==="NO_FILE")best={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
-     }
-     return best;
-    };
-    if(shouldRead("cpp")){
-     const result=await readCpp(false);
-     row.cppDarfDocumentId=result.id;row.cppDarfStatus=result.status;row.cppDarfTotals=result.totals;row.cppDarfReason=result.reason;
-    }
-    if(shouldRead("annual")){
-     const docs=[...(m.documents?.annual13Report||[]).map(d=>({...d,receipt:false})),...(m.documents?.annual13Receipt||[]).map(d=>({...d,receipt:true}))];
-     let result={id:null,status:"NO_FILE",totals:{},reason:"Folha anual do 13º não localizada."};
-     for(const doc of docs){
-      try{
-       const pages=await readPages(doc.id,doc.receipt?"receipt":"report",targetCompany);
-       const read=doc.receipt?parseRecibos13(pages,m.year):parseFolha13(pages,m.year);
-       result={id:doc.id,...read,reason:read.reason+" [anual v7]"};if(read.status==="OK")break;
-      }catch(e){if(isDriveFailure(e))throw e;result={id:doc.id,status:"ERROR",totals:{},reason:String(e?.message||"Falha de leitura.")};}
-     }
-     row.decimo13DocumentId=result.id;row.decimo13Status=result.status;row.decimo13Totals=result.totals;row.decimo13Reason=result.reason;
-    }
-    if(shouldRead("cpp13")){
-     const result=await readCpp(true);
-     row.cpp13DarfDocumentId=result.id;row.cpp13Status=result.status;row.cpp13Totals=result.totals;row.cpp13Reason=result.reason;
-    }
+    const row=await readFs12Row({m,groups,readPages,targetCompany,isDriveFailure});
     if(token!==jobToken||pa!==targetPa||companyId!==targetCompany)return;
     pending.push(row);
     progress.done++;

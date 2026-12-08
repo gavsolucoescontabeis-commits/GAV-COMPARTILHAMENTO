@@ -186,8 +186,26 @@ function totalCents(rows:any[],months:any[]){
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  try{
-  let access=await authorized(req),user=access.user;
   const body=await req.json();
+  const internal=req.headers.get("x-gav-internal-token");
+  const automated=internal!==null;
+  let access:any;
+  if(automated){
+   if(req.method!=="POST"||(req.headers.get("origin")&&req.headers.get("origin")!==origin)||
+      internal.length<40||internal.length>150||checked(await db.rpc("gav_validate_drive_scheduler",{p_token:internal}))!==true)
+     deny("Agendamento não autorizado.",403);
+   if(!["company","saveExtractionBatch"].includes(String(body.action||""))||body.previewCompanyId)
+     deny("Ação automática não permitida.",403);
+   const scopedId=String(body.companyId||"");
+   if(!/^[a-f0-9-]{36}$/i.test(scopedId))deny("Empresa inválida.",400);
+   const link=checked(await db.from("gav_drive_folders").select("id,auto_publish_new")
+     .eq("company_id",scopedId).eq("is_active",true).limit(1).maybeSingle());
+   if(!link)deny("Empresa sem pasta vinculada.",403);
+   if(!link.auto_publish_new&&!checked(await db.from("gav_drive_candidates").select("company_id").eq("company_id",scopedId).not("verified_at","is",null).limit(1).maybeSingle()))
+     deny("Pasta não verificada para processamento automático.",403);
+   access={user:{id:null},isAdmin:false,officeId:null,companyIds:[scopedId]};
+  }else access=await authorized(req);
+  let user=access.user;
   const currentParts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit"}).formatToParts(new Date());
   const currentPa=currentParts.find(p=>p.type==="year")!.value+"-"+currentParts.find(p=>p.type==="month")!.value;
   const action=String(body.action||""),pa=String(body.pa||currentPa);
@@ -281,7 +299,7 @@ Deno.serve(async(req:Request)=>{
    const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",relevant.length?activityYears:years));
    const inactivity=fs12Inactivity(months,relevant,allForActivity,extracts);
    const extracted=new Map(extracts.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
-   const formula=checked(await db.from("gav_fs12_formulas").select("expression")
+   const formula=automated?null:checked(await db.from("gav_fs12_formulas").select("expression")
     .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());
    return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
     months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null,noMovement:inactivity.has(p.key),noMovementSince:inactivity.get(p.key)||null})),
@@ -411,7 +429,7 @@ Deno.serve(async(req:Request)=>{
      cpp_darf_totals:cppTotals,cpp_darf_reason:String(item.cppDarfReason||"").slice(0,500),
      cpp_13_darf_document_id:cpp13DarfId,cpp_13_status:cpp13Status,
      cpp_13_totals:cpp13Totals,cpp_13_reason:String(item.cpp13Reason||"").slice(0,500),
-     extractor_version:6,updated_by:user.id,updated_at:new Date().toISOString()});
+     extractor_version:6,updated_by:user.id,updated_via:automated?"AUTOMATICO":"PORTAL",updated_at:new Date().toISOString()});
    }
    const previous=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",[...new Set(normalized.map(r=>r.year))]));
    const prior=new Map(previous.map((r:any)=>[r.year+"-"+r.month,r]));

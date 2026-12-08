@@ -249,3 +249,11 @@ assert.ok(thirteen.match(/<tr class="fs12-total">[\s\S]*?<\/tr>/)?.[0].includes(
 const extraPrint=buildFs12PrintDocument({mode:"totals",pa:"2026-12",rows:[{label:"NOV/2025",month:11,inFactorR:false,values:{pgdas:999999}},...monthRows],totals:{pgdas:{sum:1100000,count:12}}});
 assert.ok(extraPrint.includes("NOV/2025 *")&&extraPrint.includes("12/12")&&extraPrint.includes("não integra o total"));
 console.log("FS12: 13 competências para consulta e 12 para o Fator R — OK.");
+
+const {readFs12Row}=await import("data:text/javascript;charset=utf-8,"+encodeURIComponent(ui));
+const sharedRow=await readFs12Row({m:{year:2026,month:10,extraction:{report_status:"OK",report_totals:{vencimentosCents:12345},report_source_kind:"REPORT",report_sources:[{id:"old"}],report_document_id:"old"},documents:{darf:[{id:"darf",name:"DARF INSS 102026.pdf"}]}},groups:["cpp"],targetCompany:companyId,isDriveFailure:()=>false,readPages:async(id,type)=>{assert.equal(id,"darf");assert.equal(type,"darf");return [{lines:["Código Denominação Principal Multa Juros Total","Composição do Documento de Arrecadação","1082 CONTR PREV DESCONTA SEGURADO-EMPREGADO/AVULSO 364,71 364,71","01 CP SEGURADOS - EMPREGADOS/AVULSO","PA:10/2026 Vencimento:19/11/2026","Totais 364,71 364,71"]}]}});
+assert.equal(sharedRow.cppDarfStatus,"OK");
+assert.equal(sharedRow.cppDarfTotals.cppTotalCents,0);
+assert.equal(sharedRow.reportTotals.vencimentosCents,12345);
+assert.deepEqual(sharedRow.processedGroups,["cpp"]);
+console.log("FS12: leitor compartilhado pelo portal e servidor — OK.");
