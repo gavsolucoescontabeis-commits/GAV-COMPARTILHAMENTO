@@ -500,6 +500,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    '<button class="btn btn-dark btn-small" data-fs="print" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir FS12</button>'+
    '<button class="btn btn-line btn-small" data-fs="print-totals" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir totais PGDAS-D</button>'+ 
    '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar competências (CSV)</button>'+
+   (context().admin&&!preview()?'<button class="btn btn-line btn-small" data-fs="retencoes" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Exportar retenções ao GAV Fiscal</button>':"")+
    '<button class="btn btn-line btn-small" data-fs="formula" type="button" '+(!detail?'disabled':'')+'>Configurar Total PGDAS-D</button></div>';
   if(formulaOpen&&c&&detail){
    const selected=formulaTerms(formulaDraft),warnings=formulaWarnings(formulaDraft);
@@ -620,6 +621,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(action==="reload")return void reloadDriveAndOverview(false);
    if(action==="rescan")return void reloadDriveAndOverview(true);
    if(action==="csv")return exportCsv();
+   if(action==="retencoes")return void exportRetencoes();
    if(action==="print")return printFs12("detail");
    if(action==="print-totals")return printFs12("totals");
    if(action==="formula"){
@@ -720,6 +722,35 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    }
    return pages;
   }finally{await pdf.destroy();}
+ }
+ async function exportRetencoes(){
+  if(!context().admin||preview()||loading||progress||!detail||!companyId)return;
+  const id=companyId,targetPa=pa,token=++jobToken;
+  const cnpj=String(detail.company?.cnpj||company()?.cnpj||"").replace(/\D/g,"");
+  if(!/^\d{14}$/.test(cnpj)){toast("CNPJ não identificado; confira a empresa.");return;}
+  const months=monthly().slice();
+  const current=()=>token===jobToken&&companyId===id&&pa===targetPa&&context().admin&&!preview();
+  progress={done:0,total:months.length,message:"Lendo retenções vinculadas nas DCTFWeb…"};refresh();
+  try{
+   const {readGavRetentionPeriod}=await import("./gav-retencoes-dctfweb.js?v=1");
+   const rows=[];
+   for(const m of months){
+    if(!current())return;
+    const read=(documentId,type)=>{if(!current())throw Error("Empresa alterada.");return readPages(documentId,type,id);};
+    rows.push(await readGavRetentionPeriod({docs:m.documents?.dctf,readPages:read,cnpj,year:m.year,month:m.month}));
+    if(m.month===12)rows.push(await readGavRetentionPeriod({docs:m.documents?.annual13Dctf,readPages:read,cnpj,year:m.year,month:13}));
+    if(!current())return;
+    progress={done:progress.done+1,total:months.length,message:"DCTFWeb "+String(m.month).padStart(2,"0")+"/"+m.year};refresh();
+   }
+   if(!current())return;
+   const packet={schema:"gav-retencoes-dctfweb/v1",cnpj,generatedAt:new Date().toISOString(),rows};
+   const url=URL.createObjectURL(new Blob([JSON.stringify(packet)],{type:"application/json"}));
+   const link=document.createElement("a");link.href=url;link.download="GAV_RETENCOES_"+cnpj+"_"+targetPa+".json";
+   document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);
+   const ok=rows.filter(x=>x.status==="OK").length;
+   toast("Retenções exportadas: "+ok+" declaração(ões) lida(s), "+(rows.length-ok)+" pendente(s). Importe o arquivo no GAV Fiscal.");
+  }catch(e){if(current())toast("Não foi possível exportar as retenções: "+String(e?.message||e));}
+  finally{if(token===jobToken){progress=null;refresh();}}
  }
  async function extractMissing(token,force,plan=null){
   if(preview()||!detail||token!==jobToken)return;
