@@ -1,5 +1,5 @@
 {
-  "version": "0.13.63",
-  "release": "2026-12-08",
-  "notes": "Exportação administrativa das retenções efetivamente vinculadas na DCTFWeb para conciliação no GAV Fiscal; FS12, Fator R e processamento automático anteriores preservados."
+  "version": "0.13.64",
+  "release": "2026-12-09",
+  "notes": "Autorização de consulta permanente e revogável ao Fiscal. Saldo diretamente do Resumo de Créditos; sem exportação manual."
 }
