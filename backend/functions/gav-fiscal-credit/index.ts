@@ -54,8 +54,12 @@ Deno.serve(async req=>{
  try{
   if(req.method!=="POST"||(req.headers.get("origin")&&req.headers.get("origin")!==origin))deny("Origem não autorizada.",403);
   const b=await req.json();
-  if(b.action==="authorize"||b.action==="revoke"){
+  if(b.action==="authorize"||b.action==="revoke"||b.action==="authorization-status"){
    const owner_id=await admin(req);
+   if(b.action==="authorization-status"){
+    const row=get(await db.from("gav_fiscal_credit_access").select("issued_at").eq("owner_id",owner_id).maybeSingle());
+    return reply({authorized:!!row,issuedAt:row?.issued_at||null});
+   }
    if(b.action==="revoke"){get(await db.from("gav_fiscal_credit_access").delete().eq("owner_id",owner_id));return reply({ok:true});}
    const token="gavf_"+Array.from(crypto.getRandomValues(new Uint8Array(32))).map(n=>n.toString(16).padStart(2,"0")).join("");
    get(await db.from("gav_fiscal_credit_access").upsert({owner_id,token_hash:await hash(token),issued_at:new Date().toISOString()},{onConflict:"owner_id"}));
