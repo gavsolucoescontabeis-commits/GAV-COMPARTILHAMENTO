@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.76.1";
 import {getDocumentProxy} from "npm:unpdf@0.12.2";
-import {parseCreditSummary,nameOk,readReceiptIdentity} from "./credit-summary.js";
+import {parseCreditSummary,nameOk,readReceiptIdentity,parseDctfCompensations} from "./credit-summary.js";
 const db=createClient(Deno.env.get("SUPABASE_URL")!,(JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}").default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!,{auth:{persistSession:false,autoRefreshToken:false}});
 const origin="https://gavsolucoescontabeis-commits.github.io";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
@@ -67,7 +67,7 @@ Deno.serve(async req=>{
   }
   await device(req);
   if(b.action==="status")return reply({ok:true});
-  if(b.action!=="month")deny("Ação não autorizada.");
+  if(b.action!=="month"&&b.action!=="compensations")deny("Ação não autorizada.");
   const cnpj=String(b.cnpj||""),year=Number(b.year),month=Number(b.month);
   if(!/^\d{14}$/.test(cnpj)||!Number.isInteger(year)||year<2021||year>2100||!Number.isInteger(month)||month<1||month>12)deny("CNPJ ou competência inválida.");
   const company=get(await db.from("gav_companies").select("id").eq("cnpj",cnpj).eq("is_active",true).maybeSingle());
@@ -75,6 +75,27 @@ Deno.serve(async req=>{
   const all=get(await db.from("gav_documents").select("id,drive_file_id,drive_folder_link_id,file_name,relative_path,drive_modified_at,review_status").eq("company_id",company.id).eq("year",year).eq("month",month).eq("mime_type","application/pdf").not("review_status","in",'("REMOVIDO","BLOQUEADO")').limit(1001));
   const pending=(reason:string)=>reply({status:"PENDENTE",cnpj,year,month,reason});
   if(all.length>1000)return pending("Competência com muitos documentos; conferir índice.");
+  if(b.action==="compensations"){
+   const monthly=(d:any)=>!/(?:^|[^A-Z0-9])(?:13[º°O]?|DECIMO TERCEIRO)(?:[^A-Z0-9]|$)/i.test(String(d.relative_path||"").normalize("NFD").replace(/[\u0300-\u036f]/g,""));
+   const docs=all.filter((d:any)=>monthly(d)&&/DECLARACAO[\s_-]*COMPLETA.*DCTF/i.test(String(d.file_name).normalize("NFD").replace(/[\u0300-\u036f]/g,"")));
+   if(!docs.length)return pending("Declaração completa DCTFWeb não localizada.");
+   if(docs.length>10)return pending("Muitas versões da declaração; conferir.");
+   const access=await googleToken(),found:any[]=[];
+   for(const doc of docs){
+    try{const page=await readDoc(doc,company.id,access);let r=parseDctfCompensations(page.lines,{cnpj,year,month});if(r.status!=="OK")r=parseDctfCompensations(page.visual,{cnpj,year,month});if(r.status!=="OK")return pending(r.reason||"Declaração não validada.");found.push({...r,sourceUrl:"https://drive.google.com/file/d/"+encodeURIComponent(doc.drive_file_id)+"/view"});}
+    catch(err){return pending(String(err?.message||"Falha de leitura da declaração."));}
+   }
+   found.sort((a,b)=>b.transmission.localeCompare(a.transmission));
+   const first=found[0];
+   if(found.some(r=>(r.receipt===first.receipt||r.transmission===first.transmission)&&(r.receipt!==first.receipt||r.transmission!==first.transmission||r.compensationCents!==first.compensationCents||JSON.stringify(r.processes)!==JSON.stringify(first.processes))))return pending("Declarações conflitantes.");
+   const receipts=all.filter((d:any)=>monthly(d)&&/RECIBO.*DCTF/i.test(String(d.file_name)));
+   if(receipts.length>10)return pending("Muitas versões do recibo.");
+   for(const doc of receipts){
+    try{const page=await readDoc(doc,company.id,access);const r=readReceiptIdentity(page.lines,{cnpj,year,month})||readReceiptIdentity(page.visual,{cnpj,year,month});if(!r||r.transmission>first.transmission||(r.transmission===first.transmission&&r.receipt.replace(/^0+/,"")!==first.receipt.replace(/^0+/,"")))return pending("Recibo não conferido ou declaração completa desatualizada.");}
+    catch{return pending("Não foi possível conferir o recibo.");}
+   }
+   return reply(first);
+  }
   const docs=all.filter((d:any)=>nameOk(d.file_name)&&!/(?:^|[^A-Z0-9])(?:13[º°O]?|DECIMO TERCEIRO)(?:[^A-Z0-9]|$)/i.test(String(d.relative_path||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")));
   if(!docs.length)return pending("Resumo de Créditos não localizado no índice.");
   if(docs.length>10)return pending("Muitas versões do resumo; revisar documentos.");
