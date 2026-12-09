@@ -500,7 +500,6 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    '<button class="btn btn-dark btn-small" data-fs="print" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir FS12</button>'+
    '<button class="btn btn-line btn-small" data-fs="print-totals" type="button" '+(!detail||loading||!!pop?'disabled':'')+'>Imprimir totais PGDAS-D</button>'+ 
    '<button class="btn btn-line btn-small" data-fs="csv" type="button" '+(!detail?'disabled':'')+'>Exportar competências (CSV)</button>'+
-   (context().admin&&!preview()?'<button class="btn btn-line btn-small" data-fs="autorizar-fiscal" type="button">Autorizar GAV Fiscal</button><button class="btn btn-line btn-small" data-fs="revogar-fiscal" type="button">Revogar acesso do Fiscal</button>':"")+
    '<button class="btn btn-line btn-small" data-fs="formula" type="button" '+(!detail?'disabled':'')+'>Configurar Total PGDAS-D</button></div>';
   if(formulaOpen&&c&&detail){
    const selected=formulaTerms(formulaDraft),warnings=formulaWarnings(formulaDraft);
@@ -621,8 +620,6 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(action==="reload")return void reloadDriveAndOverview(false);
    if(action==="rescan")return void reloadDriveAndOverview(true);
    if(action==="csv")return exportCsv();
-   if(action==="autorizar-fiscal")return void autorizarFiscal();
-   if(action==="revogar-fiscal")return void revogarFiscal();
    if(action==="print")return printFs12("detail");
    if(action==="print-totals")return printFs12("totals");
    if(action==="formula"){
@@ -723,20 +720,6 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    }
    return pages;
   }finally{await pdf.destroy();}
- }
- async function autorizarFiscal(){
-  if(!context().admin||preview())return;
-  if(!confirm("Autorizar o GAV Fiscal a consultar exclusivamente os Resumos de Créditos das empresas ativas? Uma nova autorização substitui a anterior."))return;
-  try{
-   const r=await invoke("gav-fiscal-credit","authorize",{});
-   if(!/^gavf_[a-f0-9]{64}$/.test(r.token||""))throw Error("Autorização inválida.");
-   window.prompt("Copie esta autorização e cole no módulo Créditos previdenciários do GAV Fiscal. Não compartilhe com terceiros.",r.token);
-  }catch(e){toast("Não foi possível autorizar o Fiscal: "+String(e.message||e));}
- }
- async function revogarFiscal(){
-  if(!context().admin||preview()||!confirm("Revogar a autorização do GAV Fiscal?"))return;
-  try{await invoke("gav-fiscal-credit","revoke",{});toast("Acesso do GAV Fiscal revogado.");}
-  catch(e){toast("Não foi possível revogar: "+String(e.message||e));}
  }
  async function extractMissing(token,force,plan=null){
   if(preview()||!detail||token!==jobToken)return;
