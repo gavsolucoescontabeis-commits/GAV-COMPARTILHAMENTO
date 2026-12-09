@@ -2,12 +2,42 @@
    A permissão é validada no banco e no servidor, nunca neste componente. */
 export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
  let users=[],loading=false,error="",credential=null;
+ let fiscalStatus=null,fiscalToken="",fiscalBusy=false,fiscalMessage="",fiscalSeq=0;
  const allowed=()=>offices().filter(o=>["TTM","DS CONTÁBIL"].includes(o.code));
  const officeName=id=>offices().find(o=>o.id===id)?.display_name||"Escritório";
+ function fiscalPanel(){
+  const status=fiscalStatus===null?"Status ainda não consultado.":fiscalStatus.authorized?"Autorização gerada — válida para todas as empresas ativas.":"Não autorizado.";
+  return '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Integrações GAV</h3>'+
+   '<div class="gav-access-user"><div class="gav-access-details"><strong>GAV Fiscal</strong><small>'+esc(status)+'</small>'+
+   '<p class="subtle">Acesso técnico somente para consulta dos Resumos de Créditos da DCTFWeb. Uma autorização para todas as empresas. Não depende do FS12.</p>'+
+   '<p class="subtle">A autorização gerada não comprova que o Fiscal já foi conectado neste computador.</p></div></div>'+
+   '<div class="gav-access-actions"><button type="button" data-fiscal-access="generate" class="btn btn-dark btn-small" '+(fiscalBusy?'disabled':'')+'>'+(fiscalStatus?.authorized?'Gerar nova autorização':'Autorizar GAV Fiscal')+'</button>'+
+   '<button type="button" data-fiscal-access="revoke" class="btn btn-line btn-small" '+(fiscalBusy||!fiscalStatus?.authorized?'disabled':'')+'>Revogar acesso</button>'+
+   '<button type="button" data-fiscal-access="status" class="btn btn-line btn-small" '+(fiscalBusy?'disabled':'')+'>Consultar situação</button></div>'+
+   (fiscalToken?'<div class="gav-access-credential"><strong>Autorização pronta — copie antes de sair</strong><p class="subtle">Cole no GAV Fiscal → Créditos previdenciários → Conexão. Não envie a terceiros. A autorização anterior foi substituída.</p>'+
+    '<input type="text" id="gav-fiscal-integration-token" class="input" readonly autocomplete="off" spellcheck="false" value="'+esc(fiscalToken)+'">'+
+    '<div class="gav-access-actions"><button type="button" data-fiscal-access="copy" class="btn btn-dark btn-small">Copiar autorização</button><button type="button" data-fiscal-access="hide" class="btn btn-line btn-small">Ocultar</button></div></div>':"")+
+   (fiscalMessage?'<p role="status">'+esc(fiscalMessage)+'</p>':"")+'</div>';
+ }
+ async function fiscalAction(action){
+  if(fiscalBusy)return;
+  const seq=++fiscalSeq;fiscalBusy=true;fiscalMessage="";refresh();
+  try{
+   const data=await invoke("gav-fiscal-credit",action,{});
+   if(seq!==fiscalSeq)return;
+   if(action==="authorize"){
+    if(!/^gavf_[a-f0-9]{64}$/.test(data.token||""))throw Error("Autorização inválida.");
+    fiscalToken=data.token;fiscalStatus={authorized:true};fiscalMessage="Copie a autorização e cole no GAV Fiscal. Configuração única.";
+   }else if(action==="revoke"){
+    fiscalToken="";fiscalStatus={authorized:false};fiscalMessage="Acesso revogado.";
+   }else{fiscalStatus={authorized:data.authorized===true,issuedAt:data.issuedAt||null};}
+  }catch(e){if(seq===fiscalSeq){fiscalMessage=String(e?.message||"Não foi possível consultar a integração.");if(action==="authorization-status")fiscalStatus=null;}}
+  finally{if(seq===fiscalSeq){fiscalBusy=false;refresh();}}
+ }
  function page(){
   const opts=allowed();
   let out='<div class="gav-office-access"><div class="page-head"><div><div class="eyebrow">ADMINISTRAÇÃO GAV · PERMISSÕES INDIVIDUAIS</div>'+
-   '<h1>Usuários dos escritórios</h1><p>Um login pessoal para cada usuário da TTM ou DS Contábil, com acesso somente à própria carteira.</p></div></div>'+
+   '<h1>Usuários e acessos</h1><p>Permissões dos escritórios e integrações entre os sistemas GAV.</p></div></div>'+fiscalPanel()+
    '<div class="gav-access-note">Acesso por escritório: o usuário autorizado pode consultar as empresas atuais e futuras do seu escritório. Não há acesso aos demais escritórios, ao Processamento ou à administração GAV. Documentos apenas publicados; FS12 é um levantamento preliminar.</div>'+
    '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Cadastrar um usuário</h3>'+
    '<form id="gav-office-create"><div class="gav-access-form"><label>Escritório<select class="input" id="gav-office-id" required>'+
@@ -56,9 +86,26 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
   // Senhas provisórias existem apenas na tela imediatamente após a criação ou renovação.
   // Ao sair e voltar ao menu, descarta qualquer credencial exibida anteriormente.
   credential=null;
-  await run(async()=>{const data=await invoke("gav-office-access","list");users=data.users||[];});
+  fiscalToken="";fiscalMessage="";fiscalStatus=null;fiscalSeq++;fiscalBusy=false;
+  await Promise.all([run(async()=>{const data=await invoke("gav-office-access","list");users=data.users||[];}),fiscalAction("authorization-status")]);
  }
  function attach(root){
+  root.querySelectorAll("[data-fiscal-access]").forEach(button=>button.addEventListener("click",async()=>{
+   const action=button.dataset.fiscalAccess;
+   if(action==="copy"&&fiscalToken){
+    try{await navigator.clipboard.writeText(fiscalToken);fiscalMessage="Autorização copiada. Cole no GAV Fiscal.";toast(fiscalMessage);refresh();}
+    catch{const input=root.querySelector("#gav-fiscal-integration-token");input?.focus();input?.select();toast("Selecione e pressione Ctrl+C.");}
+    return;
+   }
+   if(action==="hide"){fiscalToken="";fiscalMessage="Autorização ocultada. Para gerar outra, a anterior será substituída.";refresh();return;}
+   if(action==="status"){void fiscalAction("authorization-status");return;}
+   if(action==="generate"){
+    if(!window.confirm(fiscalStatus?.authorized?"Gerar outra autorização? O acesso anterior deixará de funcionar.":"Autorizar o GAV Fiscal para consultar o Resumo de Créditos de todas as empresas ativas?"))return;
+    fiscalToken="";void fiscalAction("authorize");
+   }
+   if(action==="revoke"&&window.confirm("Revogar o acesso do GAV Fiscal para todas as empresas?"))void fiscalAction("revoke");
+  }));
+
   root.querySelector("#gav-office-create")?.addEventListener("submit",e=>{
    e.preventDefault();
    const officeId=root.querySelector("#gav-office-id")?.value||"",
