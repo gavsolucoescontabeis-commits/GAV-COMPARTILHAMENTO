@@ -1,5 +1,5 @@
 {
-  "version": "0.13.64",
+  "version": "0.13.65",
   "release": "2026-12-09",
-  "notes": "Autorização de consulta permanente e revogável ao Fiscal. Saldo diretamente do Resumo de Créditos; sem exportação manual."
+  "notes": "Integrações GAV na área Usuários: situação da autorização, copiar e revogar acesso global do Fiscal; FS12 preservado."
 }
