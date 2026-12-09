@@ -24,3 +24,13 @@ export function parseCreditSummary(lines,{cnpj,year,month}){
  if(!v.every(x=>Number.isSafeInteger(x)&&x>=0&&x<=999999999999))return fail("Valor inválido.");
  return {status:"OK",cnpj,year,month,reportedCents:v[0],linkedCents:v[1],balanceCents:v[2],receipt:rec[1],transmission:when[3]+"-"+when[2]+"-"+when[1]+"T"+when[4]};
 }
+
+export function readReceiptIdentity(lines,{cnpj,year,month}){
+ const text=norm(lines.join(" "));
+ if(!/RECIBO DE ENTREGA DA DECLARACAO/.test(text))return null;
+ const header=text.match(/\bCNPJ(?:\s*\/\s*CPF)?\s*:?\s*(\d{2}\.?\d{3}\.?\d{3}\s*\/?\s*\d{4}\s*-?\s*\d{2})(?!\d)/);
+ if(!header||digits(header[1])!==cnpj||!new RegExp("\\bPERIODO\\s+(?:DE\\s+)?APURACAO\\s*:?\\s*0?"+month+"\\s*/\\s*"+year+"\\b").test(text))return null;
+ const rec=text.match(/\bN[º°O.]?\s*DO RECIBO DE ENTREGA\s*:?\s*(\d{10,})\b/);
+ const when=text.match(/\bSERPRO\s+EM\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}:\d{2}:\d{2})/);
+ return rec&&when?{receipt:rec[1],transmission:when[3]+"-"+when[2]+"-"+when[1]+"T"+when[4]}:null;
+}
