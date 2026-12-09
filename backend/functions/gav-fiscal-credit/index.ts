@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.76.1";
 import {getDocumentProxy} from "npm:unpdf@0.12.2";
-import {parseCreditSummary,nameOk} from "./credit-summary.js";
+import {parseCreditSummary,nameOk,readReceiptIdentity} from "./credit-summary.js";
 const db=createClient(Deno.env.get("SUPABASE_URL")!,(JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}").default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!,{auth:{persistSession:false,autoRefreshToken:false}});
 const origin="https://gavsolucoescontabeis-commits.github.io";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
@@ -47,7 +47,7 @@ async function readDoc(doc:any,companyId:string,access:string){
  if(!r.ok)throw Error("PDF indisponível.");
  const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length>3000000)throw Error("PDF acima do limite.");
  const pdf=await getDocumentProxy(bytes,{isEvalSupported:false,disableFontFace:true,useSystemFonts:false});
- try{if(pdf.numPages>10)throw Error("Resumo acima de 10 páginas.");const lines:string[]=[];for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const content=await page.getTextContent();for(const item of content.items)if("str" in item)lines.push(String(item.str));}return lines;}finally{await pdf.destroy();}
+ try{if(pdf.numPages>10)throw Error("Resumo acima de 10 páginas.");const lines:string[]=[],visual:string[]=[];for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const content=await page.getTextContent();const viewport=page.getViewport({scale:1});const pos:any[]=[];for(const item of content.items)if("str" in item){lines.push(String(item.str));const [x,y]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]);pos.push({x,y,s:String(item.str)});}pos.sort((a,b)=>a.y-b.y||a.x-b.x);const groups:any[]=[];for(const item of pos){let line=groups.at(-1);if(!line||Math.abs(line.y-item.y)>2.3){line={y:item.y,parts:[]};groups.push(line);}line.parts.push(item);}visual.push(...groups.map(line=>line.parts.sort((a:any,b:any)=>a.x-b.x).map((x:any)=>x.s).join(" ")));}return {lines,visual};}finally{await pdf.destroy();}
 }
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -76,14 +76,23 @@ Deno.serve(async req=>{
   if(docs.length>10)return pending("Muitas versões do resumo; revisar documentos.");
   const access=await googleToken();const rows:any[]=[];
   for(const doc of docs){
-   try{const lines=await readDoc(doc,company.id,access);const result=parseCreditSummary(lines,{cnpj,year,month});if(result.status!=="OK")return pending(result.reason||"Resumo não validado.");rows.push({...result,sourceId:doc.id,sourceName:doc.file_name,sourceUrl:"https://drive.google.com/file/d/"+encodeURIComponent(doc.drive_file_id)+"/view"});}
+   try{const page=await readDoc(doc,company.id,access);let result=parseCreditSummary(page.lines,{cnpj,year,month});if(result.status!=="OK")result=parseCreditSummary(page.visual,{cnpj,year,month});if(result.status!=="OK")return pending(result.reason||"Resumo não validado.");rows.push({...result,sourceId:doc.id,sourceName:doc.file_name,sourceUrl:"https://drive.google.com/file/d/"+encodeURIComponent(doc.drive_file_id)+"/view"});}
    catch(e){return pending(String(e?.message||"Falha de leitura do resumo."));}
   }
   rows.sort((a,b)=>b.transmission.localeCompare(a.transmission));
   const first=rows[0];
   if(rows.some(r=>(r.receipt===first.receipt||r.transmission===first.transmission)&&["receipt","transmission","reportedCents","linkedCents","balanceCents"].some(k=>r[k]!==first[k])))return pending("Resumos conflitantes; conferir retificação.");
-  // Detect newer indexed complete/receipt if its transmission is not identified by the summary.
-  // Date alone is not used to replace a transmission; the UI explicitly labels the source receipt.
+  // A newer receipt without corresponding summary invalidates the old balance.
+  const receipts=all.filter((d:any)=>/RECIBO.*DCTF/i.test(String(d.file_name))&&!/(?:^|[^A-Z0-9])(?:13[º°O]?|DECIMO TERCEIRO)(?:[^A-Z0-9]|$)/i.test(String(d.relative_path||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")));
+  if(receipts.length>10)return pending("Muitas versões do recibo; conferir retificação.");
+  for(const doc of receipts){
+   try{
+    const page=await readDoc(doc,company.id,access);
+    const r=readReceiptIdentity(page.lines,{cnpj,year,month})||readReceiptIdentity(page.visual,{cnpj,year,month});
+    if(!r)return pending("Recibo não validado; não confirmar saldo de eventual versão anterior.");
+    if(r.transmission>first.transmission||(r.transmission===first.transmission&&r.receipt.replace(/^0+/,"")!==first.receipt.replace(/^0+/,"")))return pending("Existe recibo mais recente ou conflitante. Aguardando o Resumo de Créditos correspondente.");
+   }catch(e){return pending("Não foi possível conferir a versão do recibo: "+String(e?.message||"falha de leitura"));}
+  }
   return reply(first);
  }catch(e){return reply({error:String(e?.message||"Consulta indisponível.").slice(0,200)},e?.status||502);}
 });
