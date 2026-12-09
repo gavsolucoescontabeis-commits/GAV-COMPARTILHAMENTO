@@ -101,8 +101,8 @@ function createExperience({invoke,esc,refresh,notify,context}){
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.76.1";
 import {pushCard,pushInit,pushToggle,pushLogout} from "./portal-push.js?v=0.13.17";
 import {buildProcessingPage} from "./portal-processing.js?v=0.13.39";
-import {createFs12} from "./fs12.js?v=0.13.64";
-import {createOfficeAccess} from "./portal-office-access.js?v=0.13.50";
+import {createFs12} from "./fs12.js?v=0.13.65";
+import {createOfficeAccess} from "./portal-office-access.js?v=0.13.65";
 /* Experiência agora integrada ao próprio portal: carregamento independente. */
 const ROOT="https://kiunegfjbfhvvlkxqvos.supabase.co";
 const PUB="sb_publishable_QpDD6nZEdRPtvOeJCSOZ9A_FMaA2Za7";
@@ -110,7 +110,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.64";
+const GAV_PORTAL_VERSION="0.13.65";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
