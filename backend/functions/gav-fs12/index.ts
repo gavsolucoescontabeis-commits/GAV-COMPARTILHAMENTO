@@ -305,8 +305,8 @@ Deno.serve(async(req:Request)=>{
    const extracted=new Map(extracts.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
    const annualNoMovement=(p:any)=>{
     if(p.month!==12||!marks.some((m:any)=>Number(m.start_month)===13&&Number(m.start_year)===p.year&&m.end_year===null))return false;
-    const d=manifest[p.key],ex=extracted.get(p.key) as any;
-    return !allForActivity.some((doc:any)=>Number(doc.year)===p.year&&!["REMOVIDO","BLOQUEADO"].includes(doc.review_status)&&!!annualKind(doc))&&!![ex?.decimo13_totals,ex?.cpp_13_totals].some(g=>Object.values(g||{}).some(n=>typeof n==="number"&&n>0));
+    const ex=extracted.get(p.key) as any;
+    return !allForActivity.some((doc:any)=>Number(doc.year)===p.year&&!["REMOVIDO","BLOQUEADO"].includes(doc.review_status)&&!!annualKind(doc))&&![ex?.decimo13_totals,ex?.cpp_13_totals].some(g=>Object.values(g||{}).some(n=>typeof n==="number"&&n>0));
    };
    const formula=automated?null:checked(await db.from("gav_fs12_formulas").select("expression")
     .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());
