@@ -2,6 +2,7 @@
    A permissão é validada no banco e no servidor, nunca neste componente. */
 export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
  let users=[],loading=false,error="",credential=null;
+ let folhaStatus=null,folhaToken="",folhaBusy=false,folhaMessage="",folhaSeq=0;
  let fiscalStatus=null,fiscalToken="",fiscalBusy=false,fiscalMessage="",fiscalSeq=0;
  const allowed=()=>offices().filter(o=>["TTM","DS CONTÁBIL"].includes(o.code));
  const officeName=id=>offices().find(o=>o.id===id)?.display_name||"Escritório";
@@ -34,10 +35,39 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
   }catch(e){if(seq===fiscalSeq){fiscalMessage=String(e?.message||"Não foi possível consultar a integração.");if(action==="authorization-status")fiscalStatus=null;}}
   finally{if(seq===fiscalSeq){fiscalBusy=false;refresh();}}
  }
+ function folhaPanel(){
+  const status=folhaStatus===null?"Status ainda não consultado.":folhaStatus.authorized?"Autorização gerada — piloto: Condomínio Ouro Negro.":"Não autorizado.";
+  return '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Integrações GAV</h3>'+
+   '<div class="gav-access-user"><div class="gav-access-details"><strong>GAV Folha</strong><small>'+esc(status)+'</small>'+
+   '<p class="subtle">Acesso técnico de leitura dos recibos de pagamento do Condomínio Ouro Negro. Não altera documentos nem interfere no Fiscal.</p>'+
+   '<p class="subtle">A autorização gerada não comprova que o Folha já foi conectado neste computador.</p></div></div>'+
+   '<div class="gav-access-actions"><button type="button" data-folha-access="generate" class="btn btn-dark btn-small" '+(folhaBusy?'disabled':'')+'>'+(folhaStatus?.authorized?'Gerar nova autorização':'Autorizar GAV Folha')+'</button>'+
+   '<button type="button" data-folha-access="revoke" class="btn btn-line btn-small" '+(folhaBusy||!folhaStatus?.authorized?'disabled':'')+'>Revogar acesso</button>'+
+   '<button type="button" data-folha-access="status" class="btn btn-line btn-small" '+(folhaBusy?'disabled':'')+'>Consultar situação</button></div>'+
+   (folhaToken?'<div class="gav-access-credential"><strong>Autorização pronta — copie antes de sair</strong><p class="subtle">Cole no GAV Folha → Folha de pagamento → Conectar Compartilhamento. Não envie a terceiros. A autorização anterior foi substituída.</p>'+
+    '<input type="text" id="gav-folha-integration-token" class="input" readonly autocomplete="off" spellcheck="false" value="'+esc(folhaToken)+'">'+
+    '<div class="gav-access-actions"><button type="button" data-folha-access="copy" class="btn btn-dark btn-small">Copiar autorização</button><button type="button" data-folha-access="hide" class="btn btn-line btn-small">Ocultar</button></div></div>':"")+
+   (folhaMessage?'<p role="status">'+esc(folhaMessage)+'</p>':"")+'</div>';
+ }
+ async function folhaAction(action){
+  if(folhaBusy)return;
+  const seq=++folhaSeq;folhaBusy=true;folhaMessage="";refresh();
+  try{
+   const data=await invoke("gav-folha-receipts",action,{});
+   if(seq!==folhaSeq)return;
+   if(action==="authorize"){
+    if(!/^gavp_[a-f0-9]{64}$/.test(data.token||""))throw Error("Autorização inválida.");
+    folhaToken=data.token;folhaStatus={authorized:true};folhaMessage="Copie a autorização e cole no GAV Folha. Configuração única.";
+   }else if(action==="revoke"){
+    folhaToken="";folhaStatus={authorized:false};folhaMessage="Acesso revogado.";
+   }else{folhaStatus={authorized:data.authorized===true,issuedAt:data.issuedAt||null};}
+  }catch(e){if(seq===folhaSeq){folhaMessage=String(e?.message||"Não foi possível consultar a integração.");if(action==="authorization-status")folhaStatus=null;}}
+  finally{if(seq===folhaSeq){folhaBusy=false;refresh();}}
+ }
  function page(){
   const opts=allowed();
   let out='<div class="gav-office-access"><div class="page-head"><div><div class="eyebrow">ADMINISTRAÇÃO GAV · PERMISSÕES INDIVIDUAIS</div>'+
-   '<h1>Usuários e acessos</h1><p>Permissões dos escritórios e integrações entre os sistemas GAV.</p></div></div>'+fiscalPanel()+
+   '<h1>Usuários e acessos</h1><p>Permissões dos escritórios e integrações entre os sistemas GAV.</p></div></div>'+fiscalPanel()+folhaPanel()+
    '<div class="gav-access-note">Acesso por escritório: o usuário autorizado pode consultar as empresas atuais e futuras do seu escritório. Não há acesso aos demais escritórios, ao Processamento ou à administração GAV. Documentos apenas publicados; FS12 é um levantamento preliminar.</div>'+
    '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Cadastrar um usuário</h3>'+
    '<form id="gav-office-create"><div class="gav-access-form"><label>Escritório<select class="input" id="gav-office-id" required>'+
@@ -87,7 +117,8 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
   // Ao sair e voltar ao menu, descarta qualquer credencial exibida anteriormente.
   credential=null;
   fiscalToken="";fiscalMessage="";fiscalStatus=null;fiscalSeq++;fiscalBusy=false;
-  await Promise.all([run(async()=>{const data=await invoke("gav-office-access","list");users=data.users||[];}),fiscalAction("authorization-status")]);
+  folhaToken="";folhaMessage="";folhaStatus=null;folhaSeq++;folhaBusy=false;
+  await Promise.all([run(async()=>{const data=await invoke("gav-office-access","list");users=data.users||[];}),fiscalAction("authorization-status"),folhaAction("authorization-status")]);
  }
  function attach(root){
   root.querySelectorAll("[data-fiscal-access]").forEach(button=>button.addEventListener("click",async()=>{
@@ -104,6 +135,22 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
     fiscalToken="";void fiscalAction("authorize");
    }
    if(action==="revoke"&&window.confirm("Revogar o acesso do GAV Fiscal para todas as empresas?"))void fiscalAction("revoke");
+  }));
+
+  root.querySelectorAll("[data-folha-access]").forEach(button=>button.addEventListener("click",async()=>{
+   const action=button.dataset.folhaAccess;
+   if(action==="copy"&&folhaToken){
+    try{await navigator.clipboard.writeText(folhaToken);folhaMessage="Autorização copiada. Cole no GAV Folha.";toast(folhaMessage);refresh();}
+    catch{const input=root.querySelector("#gav-folha-integration-token");input?.focus();input?.select();toast("Selecione e pressione Ctrl+C.");}
+    return;
+   }
+   if(action==="hide"){folhaToken="";folhaMessage="Autorização ocultada. Para gerar outra, a anterior será substituída.";refresh();return;}
+   if(action==="status"){void folhaAction("authorization-status");return;}
+   if(action==="generate"){
+    if(!window.confirm(folhaStatus?.authorized?"Gerar outra autorização? O acesso anterior deixará de funcionar.":"Autorizar o GAV Folha para consultar os recibos do Condomínio Ouro Negro?"))return;
+    folhaToken="";void folhaAction("authorize");
+   }
+   if(action==="revoke"&&window.confirm("Revogar o acesso do GAV Folha para o condomínio?"))void folhaAction("revoke");
   }));
 
   root.querySelector("#gav-office-create")?.addEventListener("submit",e=>{
