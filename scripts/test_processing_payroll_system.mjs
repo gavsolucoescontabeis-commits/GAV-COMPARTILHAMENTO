@@ -37,3 +37,14 @@ assert.ok(backend.includes('payrollSystemGav:c.payroll_system_gav===true'),"Devo
 assert.ok(!/payrollSystemGav.*concluded=/.test(backend),"Marcador não altera cálculos de conclusão");
 assert.ok(css.includes(".gav-process-gav-mark"),"Caixa com estilo compacto");
 console.log("Processamento: Sistema GAV por empresa, renderização, autorização e reversão de erro — OK.");
+
+const classifySource=backend.slice(backend.indexOf("function processingName("),backend.indexOf("// DARF mensal de parcelamento"));
+const classify=new Function('function normalized(v){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim()}\n'+classifySource+"\nreturn {evidence,payrollArtifactEvidence,processingInactivePeriod,contentEvidence};")();
+for(const [file_name,month,want] of [["ReciboDCTFWEB 2ª PARC 13º 2026.pdf",13,"dctf"],["Recibo_DCTFWEB 13º SALARIO.pdf",13,"dctf"],["DARFINSS 2ª PARC 13º 2026.pdf",13,"darf"],["FGTS 2ª PARC 13º 2026.pdf",13,"fgts"],["RELATÓRIO FGTS 2ª PARC 13º 2026.pdf",13,null],["DeclaracaoCompleta_DCTFWEB 13º 2026.pdf",13,null],["ReciboDCTFWEB 112026.pdf",11,"dctf"],["ReciboDCTFWEB 102026.pdf",11,null]])assert.equal(classify.evidence({file_name,relative_path:"132026",mime_type:"application/pdf"},2026,month),want);
+const annualMark=[{company_id:"x",service_key:"FOLHA",start_year:2026,start_month:13,end_year:null}];
+assert.ok(classify.processingInactivePeriod(annualMark,"x","FOLHA",2026,13));
+assert.equal(classify.processingInactivePeriod(annualMark,"x","FOLHA",2027,1),null);
+assert.equal(classify.processingInactivePeriod(annualMark,"x","FOLHA",2026,12),null);
+assert.equal(classify.contentEvidence("Recibo de Entrega da Declaração de Débitos e Créditos Tributários Federais - DCTFWeb CNPJ/CPF 19.870.395/0001-01 Período de apuração 2026",2026,13,"19870395000101"),"dctf");
+assert.equal(classify.contentEvidence("Recibo de Entrega da Declaração de Débitos e Créditos Tributários Federais - DCTFWeb CNPJ/CPF 19.870.395/0001-01 Período de apuração 2026",2026,12,"19870395000101"),null);
+console.log("Processamento: nomes concatenados, conteúdo e inatividade anual isolada — OK.");

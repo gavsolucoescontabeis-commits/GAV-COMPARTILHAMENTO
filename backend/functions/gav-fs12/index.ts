@@ -110,6 +110,7 @@ function fs12Inactivity(months:any[],marks:any[],docs:any[],extracts:any[]){
  }
  const result=new Map<string,string>();
  for(const mark of marks){
+  if(Number(mark.start_month)===13)continue;
   const start=ordinal(mark.start_year,mark.start_month);
   const end=mark.end_year!=null&&mark.end_month!=null?ordinal(mark.end_year,mark.end_month):Infinity;
   const first=[...activity].filter(n=>n>=start).sort((a,b)=>a-b)[0]??Infinity;
@@ -265,7 +266,7 @@ Deno.serve(async(req:Request)=>{
    deny("Empresa fora do escopo autorizado.",403);
   if(action==="company"){
    const marks=checked(await db.from("gav_processing_inactivity").select("start_year,start_month,end_year,end_month").eq("company_id",companyId).eq("service_key","FOLHA"));
-   const relevant=marks.filter((mark:any)=>Number(mark.start_year)*12+Number(mark.start_month)<=months.at(-1)!.year*12+months.at(-1)!.month&&
+   const relevant=marks.filter((mark:any)=>Number(mark.start_month)!==13&&Number(mark.start_year)*12+Number(mark.start_month)<=months.at(-1)!.year*12+months.at(-1)!.month&&
     (mark.end_year==null||mark.end_month==null||Number(mark.end_year)*12+Number(mark.end_month)>=months[0].year*12+months[0].month));
    const earliest=Math.min(...years,...relevant.map((mark:any)=>Number(mark.start_year)));
    const activityYears=Array.from({length:Math.max(...years)-Math.max(2021,earliest)+1},(_,n)=>Math.max(2021,earliest)+n);
@@ -301,10 +302,15 @@ Deno.serve(async(req:Request)=>{
    const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",relevant.length?activityYears:years));
    const inactivity=fs12Inactivity(months,relevant,allForActivity,extracts);
    const extracted=new Map(extracts.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r]));
+   const annualNoMovement=(p:any)=>{
+    if(p.month!==12||!marks.some((m:any)=>Number(m.start_month)===13&&Number(m.start_year)===p.year&&m.end_year===null))return false;
+    const d=manifest[p.key],ex=extracted.get(p.key) as any;
+    return ![...d.annual13Report,...d.annual13Receipt,...d.annual13Darf,...d.annual13Dctf,...d.annual13FiscalReceipt].length&&![ex?.decimo13_totals,ex?.cpp_13_totals].some(g=>Object.values(g||{}).some(n=>typeof n==="number"&&n>0));
+   };
    const formula=automated?null:checked(await db.from("gav_fs12_formulas").select("expression")
     .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());
    return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
-    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null,noMovement:inactivity.has(p.key),noMovementSince:inactivity.get(p.key)||null})),
+    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null,noMovement:inactivity.has(p.key),noMovementSince:inactivity.get(p.key)||null,annualNoMovement:annualNoMovement(p)})),
     totalCents:totalCents(saved,months),formula:formula?.expression||null,
     note:"Os valores extraídos automaticamente não são cálculos FS12 aprovados e não comprovam pagamento."});
   }

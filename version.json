@@ -1,5 +1,5 @@
 {
-  "version": "0.13.66",
+  "version": "0.13.67",
   "release": "2026-12-09",
-  "notes": "Usuários e acessos: integrações GAV Fiscal e GAV Folha separadas; publicação corrigida e versão sincronizada. Autorizações existentes preservadas."
+  "notes": "Processamento: nomes concatenados e variações do 13º, leitura de PDF em casos duvidosos, sem movimento anual separado da folha mensal e refletido no FS12."
 }

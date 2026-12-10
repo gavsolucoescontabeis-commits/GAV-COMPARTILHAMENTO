@@ -101,8 +101,8 @@ function createExperience({invoke,esc,refresh,notify,context}){
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.76.1";
 import {pushCard,pushInit,pushToggle,pushLogout} from "./portal-push.js?v=0.13.17";
 import {buildProcessingPage} from "./portal-processing.js?v=0.13.39";
-import {createFs12} from "./fs12.js?v=0.13.66";
-import {createOfficeAccess} from "./portal-office-access.js?v=0.13.66";
+import {createFs12} from "./fs12.js?v=0.13.67";
+import {createOfficeAccess} from "./portal-office-access.js?v=0.13.67";
 /* Experiência agora integrada ao próprio portal: carregamento independente. */
 const ROOT="https://kiunegfjbfhvvlkxqvos.supabase.co";
 const PUB="sb_publishable_QpDD6nZEdRPtvOeJCSOZ9A_FMaA2Za7";
@@ -110,7 +110,7 @@ const sb=createClient(ROOT,PUB,{auth:{autoRefreshToken:true,persistSession:true,
 const logo="assets/logo-gav-sem-fundo.svg",lion="assets/leao-gav-sem-fundo.svg";
 const app=document.getElementById("app");
 
-const GAV_PORTAL_VERSION="0.13.66";
+const GAV_PORTAL_VERSION="0.13.67";
 let gavAvailableVersion="",gavVersionCheckRunning=false;
 const comparePortalVersions=(left,right)=>{
  const a=left.split(".").map(Number),b=right.split(".").map(Number);
@@ -1339,7 +1339,7 @@ async function handle(e){
    if(marking&&company.status!=="PENDENTE")return;
    if(!marking&&company.status!=="SEM_MOVIMENTO")return;
    const comp=M[processingMonth-1]+"/"+processingYear;
-   const message=marking?
+   const message=processingMonth===13?(marking?"Registrar SEM MOVIMENTO somente no 13º de "+processingYear+" da empresa "+company.legalName+"? A folha mensal permanece normal.":"Reativar somente o 13º de "+processingYear+"?"):marking?
     "Registrar SEM MOVIMENTO na folha de "+company.legalName+" desde "+comp+" e nas competências seguintes até reativar?\n\nÉ só controle administrativo; não transmite obrigações nem altera documentos do Google Drive.":
     "Reativar o acompanhamento da folha de "+company.legalName+" a partir de "+comp+"?\n\nO histórico de meses anteriores será mantido.";
    if(!window.confirm(message))return;
@@ -1348,7 +1348,7 @@ async function handle(e){
      companyId:company.id,officeId,year:processingYear,month:processingMonth
     });
     await loadProcessing();
-    notice=marking?"Sem movimento registrado desde "+comp+".":"Folha reativada desde "+comp+".";
+    notice=processingMonth===13?(marking?"13º sem movimento registrado.":"13º reativado."):marking?"Sem movimento registrado desde "+comp+".":"Folha reativada desde "+comp+".";
    });
    return;
   }

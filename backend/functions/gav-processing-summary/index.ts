@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.76.1";
+import {getDocumentProxy} from "npm:unpdf@0.12.2";
 
 const database=createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -17,40 +18,102 @@ function check<T=any>(r:{data:T,error:any}):T{
 function normalized(value:any):string{
  return String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
 }
-function evidence(doc:any,year:number,month:number):"darf"|"fgts"|"dctf"|"gps"|null{
- if(doc.mime_type && !["application/pdf","image/jpeg","image/png","image/webp"].includes(doc.mime_type))return null;
- const filename=normalized(doc.file_name),path=normalized(doc.relative_path);
- const segments=path.split(" ");
- if(segments.some((v:string)=>["RES","RESCISAO","RESCISOES","FER","FERIAS","ADM","ADMISSAO","ADMISSOES"].includes(v)))return null;
- if(/\b(RESCISAO|RESCISORIO|FERIAS|PARCELAMENTO|PARCELA|ATRASO|MULTA|MAED)\b/.test(filename))return null;
- if(/\b(RELATORIO|PLANILHA|EXTRATO|RESUMO|CALCULO|PROJECAO|SIMULACAO)\b/.test(filename))return null;
- // Competencia no nome do arquivo deve coincidir com a pasta indexada.
- const six=filename.match(/(?:^|\s)(0[1-9]|1[0-3])(20\d{2})(?=\s|$)/);
- const four=!six&&filename.match(/(?:^|\s)(0[1-9]|1[0-3])(\d{2})(?=\s|$)/);
- const identified=six?{month:Number(six[1]),year:Number(six[2])}:four?{month:Number(four[1]),year:2000+Number(four[2])}:null;
- if(identified&&(identified.month!==month||identified.year!==year))return null;
- if(/^GPS\b/.test(filename)&&identified)return "gps";
- if(/\bRECIBO\b.*\bDCTF\s*WEB\b|\bDCTF\s*WEB\b.*\bRECIBO\b/.test(filename))return "dctf";
- if(/\bDARF\b\s+(?:DCTF\s*WEB\s+)?(?:INSS|INNS|INSSS|PREVIDENCIARIO|PREVIDENCIA|FOLHA)\b/.test(filename))return "darf";
- if(/^(?:FGTS\b|GUIA\s+(?:DE\s+RECOLHIMENTO\s+DO\s+|DO\s+)?FGTS\b|GRF\b|COMPROVANTE\s+(?:DE\s+)?(?:PAGAMENTO\s+)?FGTS\b)/.test(filename))return "fgts";
+
+function processingName(value){
+ return normalized(String(value||"").replace(/\.(pdf|png|jpg|jpeg|webp)$/i,""))
+ .replace(/\bRECIBOS?(?=DCTF|CTFWEB|DEENTREGA|DEPAGAMENTO|\d)/g,m=>m+" ")
+ .replace(/\bDCTF\s*WEB(?=RECIBO|\d)/g,"DCTFWEB ")
+ .replace(/\bDCTF\s+WEB\b/g,"DCTFWEB")
+ .replace(/\bRELATORIOS?(?=FOLHA|FGTS|\d)/g,m=>m+" ")
+ .replace(/\bDARF(?=INSS|DCTF|PREVIDENCIARIO|PREVIDENCIA|FOLHA|PARCELAMENTO)/g,"DARF ")
+ .replace(/\bGUIA(?=FGTS)/g,"GUIA ")
+ .replace(/\b(FGTS|FOLHA|GPS)(?=\d)/g,"$1 ")
+ .replace(/\bDECIMOTERCEIRO\b/g,"DECIMO TERCEIRO");
+}
+function annualName(n){
+ return /\b(?:13(?:\s*(?:O|A|SALARIO|SAL))?(?:\s*(?:20\d{2}|\d{2}))?|DECIMO TERCEIRO|TREZE)\b/.test(n);
+}
+function firstAnnual(n){
+ return /\b(?:1\s*[AO]?\s*PARC(?:ELA)?|PRIMEIR[AO]\s*PARC(?:ELA)?|ADIANTAMENTO)\b/.test(n);
+}
+function sameCompetence(name,year,month){
+ const n=processingName(name);
+ const six=n.match(/(?:^|\s)(0[1-9]|1[0-3])(20\d{2})(?=\s|$)/);
+ const four=!six&&n.match(/(?:^|\s)(0[1-9]|1[0-3])(\d{2})(?=\s|$)/);
+ const pair=n.match(/(?:^|\s)(0[1-9]|1[0-3])\s+(20\d{2})(?=\s|$)/);
+ const m=six||four||pair;
+ if(m&&(Number(m[1])!==month||Number(m[2])+(m[2].length===2?2000:0)!==year))return false;
+ if(annualName(n)){
+  if(month!==13)return false;
+  const y=n.match(/\b20\d{2}\b/);
+  if(y&&Number(y[0])!==year)return false;
+ }
+ return true;
+}
+function safePath(doc){
+ return !normalized(doc.relative_path).split(" ").some(v=>["RES","RESCISAO","RESCISOES","FER","FERIAS","ADM","ADMISSAO","ADMISSOES"].includes(v));
+}
+function evidence(doc,year,month){
+ if(doc.mime_type&&!["application/pdf","image/jpeg","image/png","image/webp"].includes(doc.mime_type))return null;
+ const n=processingName(doc.file_name);
+ if(!safePath(doc)||!sameCompetence(doc.file_name,year,month))return null;
+ if(/\b(RESCISAO|RESCISORIO|FERIAS|PARCELAMENTO|ATRASO|ATRASADO|MULTA|MAED)\b/.test(n))return null;
+ if(/\b(RELATORIOS?|PLANILHA|EXTRATO|RESUMO|CALCULO|PROJECAO|SIMULACAO|DECLARACAO COMPLETA|DECLARACAOCOMPLETA)\b/.test(n))return null;
+ if(month!==13&&/\bPARCELA\b/.test(n))return null;
+ if(month===13&&firstAnnual(n))return null;
+ if(/^GPS\b/.test(n)&&/(?:^|\s)(?:0[1-9]|1[0-3])\s*(?:20\d{2}|\d{2})(?=\s|$)/.test(n))return "gps";
+ if(/\bRECIBOS?\b.*\bDCTFWEB\b|\bDCTFWEB\b.*\bRECIBOS?\b/.test(n))return "dctf";
+ if(/\bDARF\s+(?:DCTFWEB\s+)?(?:INSS|INNS|INSSS|PREVIDENCIARIO|PREVIDENCIA|FOLHA)\b/.test(n))return "darf";
+ if(/^(?:FGTS\b|GUIA\s+(?:DE\s+RECOLHIMENTO\s+DO\s+|DO\s+)?FGTS\b|GRF\b|COMPROVANTE\s+(?:DE\s+)?(?:PAGAMENTO\s+)?FGTS\b)/.test(n))return "fgts";
  return null;
 }
-
-
-/** Recibos salariais e relatório de folha: controlados independentemente das obrigações. */
-function payrollArtifactEvidence(doc:any,year:number,month:number):"payrollReceipt"|"payrollReport"|null{
+function payrollArtifactEvidence(doc,year,month){
  if(doc.mime_type&&!["application/pdf","image/jpeg","image/png","image/webp"].includes(doc.mime_type))return null;
- const name=normalized(doc.file_name),path=normalized(doc.relative_path);
- if(path.split(" ").some((x:string)=>["RES","RESCISAO","RESCISOES","FER","FERIAS","ADM","ADMISSAO","ADMISSOES"].includes(x)))return null;
- // Exclui recibos de DCTFWeb, vales, tributos, certificados, rescisões e relatórios FGTS.
- if(/\b(DCTF|WEB|ESOCIAL|E SOCIAL|FGTS|INSS|GPS|DARF|GRF|CERTIFICADO|CERTIFICADOS|VT|VA|VALE|TRANSPORTE|ALIMENTACAO|RESCISAO|RESCISORIO|FERIAS|ADMISSAO|ADMISSOES|PARCELAMENTO|PARCELA|ATRASO|MULTA|MAED|IMPOSTO|TRIBUTO|CONSIGNADO)\b/.test(name))return null;
- if(month!==13&&/\b(13|DECIMO TERCEIRO)\b/.test(name))return null;
- const six=name.match(/(?:^|\s)(0[1-9]|1[0-3])(20\d{2})(?=\s|$)/);
- const four=!six&&name.match(/(?:^|\s)(0[1-9]|1[0-3])(\d{2})(?=\s|$)/);
- const identified=six?{month:Number(six[1]),year:Number(six[2])}:four?{month:Number(four[1]),year:2000+Number(four[2])}:null;
- if(identified&&(identified.month!==month||identified.year!==year))return null;
- if(/^RECIBOS?\b/.test(name))return "payrollReceipt";
- if(/^(?:RELATORIOS?|RESUMO)\b.*\bFOLHA\b/.test(name)||/^FOLHA\s+(?:DE\s+)?PAGAMENTO\b/.test(name))return "payrollReport";
+ const n=processingName(doc.file_name);
+ if(!safePath(doc)||!sameCompetence(doc.file_name,year,month))return null;
+ if(/\b(DCTF\w*|CTFWEB|WEB|ESOCIAL|E SOCIAL|FGTS|INSS|GPS|DARF|GRF|CERTIFICADOS?|VT|VA|VALE|TRANSPORTE|ALIMENTACAO|RESCISAO|RESCISORIO|FERIAS|ADMISSAO|ADMISSOES|PARCELAMENTO|ATRASO|MULTA|MAED|IMPOSTO|TRIBUTO|CONSIGNADO)\b/.test(n))return null;
+ if(month!==13&&/\bPARCELA\b/.test(n))return null;
+ if(/^RECIBOS?\b/.test(n))return "payrollReceipt";
+ if(/^(?:RELATORIOS?|RESUMO)\b.*\bFOLHA\b/.test(n)||/^FOLHA\s+(?:DE\s+)?PAGAMENTO\b/.test(n))return "payrollReport";
+ // Relatórios sem a palavra folha exigem conferência pelo conteúdo.
+ return null;
+}
+function processingInactivePeriod(periods,companyId,serviceKey,year,month){
+ if(serviceKey!=="FOLHA")return null;
+ const target=year*13+month;
+ return periods.find(p=>p.company_id===companyId&&p.service_key===serviceKey&&
+ (month===13?Number(p.start_month)===13&&Number(p.start_year)===year&&p.end_year===null:
+ Number(p.start_month)!==13&&Number(p.start_year)*13+Number(p.start_month)<=target&&
+ (p.end_year===null||target<Number(p.end_year)*13+Number(p.end_month))))||null;
+}
+function contentCandidate(doc,year,month){
+ if(doc.mime_type!=="application/pdf"||!safePath(doc)||!sameCompetence(doc.file_name,year,month))return false;
+ const n=processingName(doc.file_name);
+ if(/\b(RESCISAO|RESCISORIO|FERIAS|PARCELAMENTO|ATRASO|MULTA|MAED|VALE|CERTIFICADOS?|CONSIGNADO)\b/.test(n))return false;
+ return /RECIB|RECBO|RECI[BV]|DCTF|CTFWEB|RELAT|FOLHA|HOLERIT|DARF|FGTS|GPS|DECLARAC/.test(n);
+}
+function contentEvidence(raw,year,month,cnpj){
+ const n=normalized(raw);
+ const header=n.slice(0,1100);
+ const compact=header.replace(/\s/g,"");
+ const id=String(cnpj||"").replace(/\D/g,"");
+ const sameCnpj=id.length===14&&compact.includes(id);
+ const pa=header.match(/\bPERIODO\s+DE\s+APURACAO\s+(?:(0?[1-9]|1[0-2])\s+)?(20\d{2})\b/);
+ if(/\bRECIBO DE ENTREGA DA DECLARACAO DE DEBITOS E CREDITOS TRIBUTARIOS FEDERAIS\s+DCTF\s*WEB\b/.test(header)){
+  if(sameCnpj&&pa&&Number(pa[2])===year&&(month===13?!pa[1]:Number(pa[1])===month))return "dctf";
+  return null;
+ }
+ // Do not mistake tax declarations or guides for salary receipts.
+ if(/\b(DCTF\s*WEB|FGTS DIGITAL|DOCUMENTO DE ARRECADACAO|GUIA DE RECOLHIMENTO)\b/.test(header))return null;
+ if(month===13){
+  if(!new RegExp("\\b13\\s*(?:SAL|SALARIO)\\s*"+year+"\\b").test(header)&&!new RegExp("\\b2\\s*[APO]?\\s*P\\s*"+year+"\\b").test(header))return null;
+  if(!/\b2\s*[AO]?\s*(?:PARCELA|PARC|P)\b/.test(header))return null;
+ }else{
+  const match=header.match(/\b(?:MES PAGTO|MES DE PAGAMENTO|COMPETENCIA|MES|FOLHA DE PAGAMENTO)\s+(0?[1-9]|1[0-2])\s+(20\d{2})\b/);
+  if(!match||Number(match[1])!==month||Number(match[2])!==year)return null;
+ }
+ if(/\bIMAGEM DA FOLHA DE PAGAMENTO\b/.test(header)&&/\bTOTAL DE VENCIMENTOS\b/.test(n))return "payrollReport";
+ if(/\bRECIBO DE PAGAMENTO DE SALARIO\b/.test(header)&&/\bTOTAL(?:IS)?\b/.test(n))return "payrollReceipt";
  return null;
 }
 
@@ -69,6 +132,34 @@ function installmentEvidence(doc:any,year:number,month:number):boolean{
  return true;
 }
 
+async function googleToken(){
+ const client=Deno.env.get("GOOGLE_OAUTH_CLIENT_ID"),secret=Deno.env.get("GOOGLE_OAUTH_CLIENT_SECRET"),refresh=check(await database.rpc("gav_read_drive_refresh"));
+ if(!client||!secret||!refresh)fail("Drive não autorizado.",409);
+ const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:client!,client_secret:secret!,refresh_token:refresh,grant_type:"refresh_token"})});
+ if(!r.ok)fail("Conexão do Drive precisa ser renovada.",409);
+ return (await r.json()).access_token;
+}
+async function info(id:string,token:string){
+ const u=new URL("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id));u.searchParams.set("fields","id,parents,trashed,mimeType,size,modifiedTime");
+ const r=await fetch(u,{headers:{Authorization:"Bearer "+token}});if(!r.ok)throw Error("Metadados do documento indisponíveis.");return r.json();
+}
+async function readDoc(doc:any,companyId:string,access:string){
+ const folder=check(await database.from("gav_drive_folders").select("drive_folder_id").eq("id",doc.drive_folder_link_id).eq("company_id",companyId).eq("is_active",true).maybeSingle());
+ if(!folder)throw Error("Pasta não autorizada.");
+ let node=await info(doc.drive_file_id,access);
+ if(node.trashed||node.mimeType!=="application/pdf"||!node.modifiedTime||Date.parse(node.modifiedTime)!==Date.parse(doc.drive_modified_at))throw Error("Documento alterado; aguardar indexação.");
+ if(!Number.isFinite(Number(node.size))||Number(node.size)>3000000)throw Error("PDF acima do limite de leitura.");
+ let parents=node.parents||[],valid=false;const seen=new Set<string>();
+ for(let n=0;n<24&&parents.length;n++){if(parents.includes(folder.drive_folder_id)){valid=true;break;}const id=parents.find((x:string)=>!seen.has(x));if(!id)break;seen.add(id);node=await info(id,access);if(node.trashed)break;parents=node.parents||[];}
+ if(!valid)throw Error("Documento fora da pasta vinculada.");
+ const r=await fetch("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(doc.drive_file_id)+"?alt=media",{headers:{Authorization:"Bearer "+access}});
+ if(!r.ok)throw Error("PDF indisponível.");
+ const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length>3000000)throw Error("PDF acima do limite.");
+ const pdf=await getDocumentProxy(bytes,{isEvalSupported:false,disableFontFace:true,useSystemFonts:false});
+ try{const lines:string[]=[],visual:string[]=[];for(let n=1;n<=1;n++){const page=await pdf.getPage(n);const content=await page.getTextContent();const viewport=page.getViewport({scale:1});const pos:any[]=[];for(const item of content.items)if("str" in item){lines.push(String(item.str));const [x,y]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]);pos.push({x,y,s:String(item.str)});}pos.sort((a,b)=>a.y-b.y||a.x-b.x);const groups:any[]=[];for(const item of pos){let line=groups.at(-1);if(!line||Math.abs(line.y-item.y)>2.3){line={y:item.y,parts:[]};groups.push(line);}line.parts.push(item);}visual.push(...groups.map(line=>line.parts.sort((a:any,b:any)=>a.x-b.x).map((x:any)=>x.s).join(" ")));}return {lines,visual};}finally{await pdf.destroy();}
+}
+
+const contentCache=new Map<string,string|null>();
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  try{
@@ -134,9 +225,9 @@ Deno.serve(async(req:Request)=>{
    const service=check(await database.from("gav_services").select("service_key")
       .eq("company_id",companyId).eq("service_key","FOLHA").eq("scope_status","CONFIRMADO").maybeSingle());
    if(!service)fail("A empresa não possui Folha confirmada.",409);
-   const active=check(await database.from("gav_processing_inactivity")
-      .select("id,start_year,start_month")
-      .eq("company_id",companyId).eq("service_key","FOLHA").is("end_year",null).maybeSingle());
+   let activeQuery=database.from("gav_processing_inactivity").select("id,start_year,start_month").eq("company_id",companyId).eq("service_key","FOLHA").is("end_year",null);
+   activeQuery=month===13?activeQuery.eq("start_month",13).eq("start_year",year):activeQuery.neq("start_month",13);
+   const active=check(await activeQuery.maybeSingle());
    if(body.action==="markWithoutMovement"){
      if(active)fail("O serviço já está marcado sem movimento. Use Reativar quando houver movimento.",409);
      check(await database.from("gav_processing_inactivity").insert({
@@ -181,18 +272,11 @@ Deno.serve(async(req:Request)=>{
   const inactivePeriods=check(await database.from("gav_processing_inactivity")
      .select("company_id,service_key,start_year,start_month,end_year,end_month")
      .in("company_id",selected).eq("service_key","FOLHA"));
-  const activePeriod=(companyId:string,serviceKey:string)=>{
-    if(serviceKey!=="FOLHA")return null;
-    const target=year*13+month;
-    return inactivePeriods.find((p:any)=>
-       p.company_id===companyId && p.service_key===serviceKey &&
-       Number(p.start_year)*13+Number(p.start_month)<=target &&
-       (p.end_year===null || target<Number(p.end_year)*13+Number(p.end_month)))||null;
-  };
+  const activePeriod=(companyId:string,serviceKey:string)=>processingInactivePeriod(inactivePeriods,companyId,serviceKey,year,month);
   const found:any[]=[];
   for(let page=0;page<30;page++){
    const results=check(await database.from("gav_documents")
-     .select("id,company_id,file_name,mime_type,relative_path,year,month,review_status")
+     .select("id,company_id,file_name,mime_type,relative_path,year,month,review_status,drive_file_id,drive_folder_link_id,drive_modified_at")
      .in("company_id",selected).eq("year",year).eq("month",month)
      .in("review_status",["PENDENTE","APROVADO"])
      .order("id").range(page*500,page*500+499));
@@ -210,7 +294,34 @@ Deno.serve(async(req:Request)=>{
    const flags=evidenceByCompany.get(d.company_id);
    if(kind&&!flags[kind])flags[kind]={id:d.id,name:d.file_name};
    if(installment&&!flags.parcelamento)flags.parcelamento={id:d.id,name:d.file_name};
-   if(payroll&&!flags[payroll])flags[payroll]={id:d.id,name:d.file_name};
+   if(payroll&&(!flags[payroll]||(month===13&&firstAnnual(processingName(flags[payroll].name))&&!firstAnnual(processingName(d.file_name)))))flags[payroll]={id:d.id,name:d.file_name};
+  }
+  const lookup=new Map(companyRows.map((c:any)=>[c.id,c]));
+  const unresolved=found.filter(d=>contentCandidate(d,year,month)&&!evidence(d,year,month)&&!payrollArtifactEvidence(d,year,month)&&!installmentEvidence(d,year,month));
+  let access="",reads=0,contentChecked=0;
+  const deadline=Date.now()+14000;
+  for(const d of unresolved){
+   const flags=evidenceByCompany.get(d.company_id)||{darf:null,fgts:null,dctf:null,gps:null,parcelamento:null,payrollReceipt:null,payrollReport:null};
+   const n=processingName(d.file_name);
+   const fiscalCandidate=/DCTF|CTFWEB|DECLARAC|RECIB|RECBO/.test(n);
+   const salaryCandidate=/RECIB|RECBO|RELAT|FOLHA|HOLERIT/.test(n);
+   if(!(fiscalCandidate&&!flags.dctf)&&!(salaryCandidate&&(!flags.payrollReceipt||!flags.payrollReport)))continue;
+   const key=d.id+":"+d.drive_modified_at+":"+year+":"+month;
+   let kind=contentCache.get(key);
+   if(kind===undefined){
+    if(reads>=5||Date.now()>deadline)continue;
+    reads++;
+    try{
+     access=access||await googleToken();
+     const pdf=await readDoc(d,d.company_id,access);
+     const c=lookup.get(d.company_id);
+     kind=contentEvidence(pdf.lines.join(" "),year,month,c?.cnpj)||contentEvidence(pdf.visual.join(" "),year,month,c?.cnpj);
+     if(contentCache.size>=500)contentCache.delete(contentCache.keys().next().value!);
+     contentCache.set(key,kind);
+    }catch(_e){continue;}
+   }
+   contentChecked++;
+   if(kind&&!flags[kind]){flags[kind]={id:d.id,name:d.file_name,identifiedBy:"CONTEUDO"};evidenceByCompany.set(d.company_id,flags);}
   }
   const companies=selectedCompanies.map((c:any)=>{
    const records=evidenceByCompany.get(c.id)||{darf:null,fgts:null,dctf:null,gps:null,parcelamento:null,payrollReceipt:null,payrollReport:null};
@@ -251,6 +362,6 @@ Deno.serve(async(req:Request)=>{
     withoutMovement:companies.filter((c:any)=>c.status==="SEM_MOVIMENTO").length,
     payrollPrepared:companies.filter((c:any)=>c.serviceKey==="FOLHA"&&c.status!=="SEM_MOVIMENTO"&&c.payrollPrepared).length,
     payrollTotal:companies.filter((c:any)=>c.serviceKey==="FOLHA"&&c.status!=="SEM_MOVIMENTO").length,
-    checkedDocuments:found.length,driveSync});
+    checkedDocuments:found.length,contentChecked,driveSync});
  }catch(e:any){return respond({error:String(e?.message||"Falha ao conferir o processamento.")},e?.status||500)}
 });

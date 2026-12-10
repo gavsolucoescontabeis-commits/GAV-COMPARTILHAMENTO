@@ -24,7 +24,7 @@ export function fs12PendingGroups(m){
  if(!fs12FgtsNotDue(m)&&(ex.fgts_status!=="OK"||!valid(ex.fgts_totals?.fgtsGuiaCents)||ex.fgts_detail_status!=="VERIFIED"||!valid(d.fgtsMensalGuiaCents)||!valid(d.fgts13GuiaCents)))groups.push("fgts");
  const cppComplete=(status,totals)=>status==="OK"&&["cppEmpresaCents","cppRatCents","cppTotalCents"].every(k=>valid(totals?.[k]));
  if(!cppComplete(ex.cpp_darf_status,ex.cpp_darf_totals))groups.push("cpp");
- if(m.month===12){
+ if(m.month===12&&m.annualNoMovement!==true){
   if(ex.decimo13_status!=="OK"||!valid(ex.decimo13_totals?.decimo13BrutoCents))groups.push("annual");
   if(!cppComplete(ex.cpp_13_status,ex.cpp_13_totals))groups.push("cpp13");
  }
@@ -47,11 +47,11 @@ export function fs12PendingReasons(m,fields){
   issues.set(key,{key,label,state,reason:String(reason||""),files,action});
  };
  const salary=(field,label)=>{if(!valid(ex.report_totals?.[field]))add(field,label,ex.report_status,ex.report_reason,[...(d.report||[]),...(d.receipt||[])],"Conferir o relatório mensal da folha ou os recibos salariais.");};
- const annualSalary=()=>{if(dec&&!(ex.decimo13_status==="OK"&&valid(ex.decimo13_totals?.decimo13BrutoCents)))add("annualSalary","13º integral",ex.decimo13_status,ex.decimo13_reason,[...(d.annual13Report||[]),...(d.annual13Receipt||[])],"Conferir o relatório ou recibos da segunda parcela do 13º. Se estiver faltando, incluir no Drive.");};
+ const annualSalary=()=>{if(dec&&m.annualNoMovement!==true&&!(ex.decimo13_status==="OK"&&valid(ex.decimo13_totals?.decimo13BrutoCents)))add("annualSalary","13º integral",ex.decimo13_status,ex.decimo13_reason,[...(d.annual13Report||[]),...(d.annual13Receipt||[])],"Conferir o relatório ou recibos da segunda parcela do 13º. Se estiver faltando, incluir no Drive.");};
  const guide=()=>{if(!fs12FgtsNotDue(m)&&!valid(ex.fgts_totals?.fgtsGuiaCents))add("guide","FGTS total",ex.fgts_status,ex.fgts_reason,d.fgts||[],"Conferir a guia FGTS Digital da competência.");};
  const detail=(field,label)=>{if(!fs12FgtsNotDue(m)&&(ex.fgts_detail_status!=="VERIFIED"||!valid(ex.fgts_detail_totals?.[field]))){guide();add(field,label,ex.fgts_detail_status,ex.fgts_detail_reason,[...(d.fgts||[]),...(d.fgtsDetail||[])],"Conferir o detalhamento da mesma guia FGTS (mensal e 13º).");}};
  const cpp=(annual,field,label)=>{
-  if(annual&&!dec)return;
+  if(annual&&(!dec||m.annualNoMovement===true))return;
   const totals=annual?ex.cpp_13_totals:ex.cpp_darf_totals,status=annual?ex.cpp_13_status:ex.cpp_darf_status;
   if(["OK","PARTIAL"].includes(status)&&valid(totals?.[field]))return;
   const docs=annual?[...(d.annual13Dctf||[]),...(d.annual13FiscalReceipt||[]),...(d.annual13Darf||[])]:[...(d.dctf||[]),...(d.darf||[])];
@@ -134,7 +134,7 @@ export function fs12GroupStale(m,type,admin=false){
  const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
  const isComplete=d=>/DECLARACAO\s*COMPLETA/.test(className(d.name));
  const isSummary=d=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
-  if(m.noMovement===true)return false;
+  if(m.noMovement===true||(m.annualNoMovement===true&&["annual","cpp13"].includes(type)))return false;
   const ex=m.extraction,d=m.documents||{};
   if(!ex)return true;
   const changed=(id,modified,doc)=>{
@@ -454,10 +454,10 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   if(m.noMovement===true)return {v:0,v13:0,vDoc:0,bfg:0,binss:0,binssFunc:0,fgtsCalc:0,fgtsGuide:0,fgtsMensal:0,fgts13:0,cppEmployer:0,cppRat:0,cppTotal:0,cpp13:0};
   const ex=m.extraction||{},december=m.month===12,fgtsNotDue=fs12FgtsNotDue(m);
   const monthlySalary=ex.report_totals?.vencimentosCents??null;
-  const annualSalary=december?(ex.decimo13_status==="OK"?
+  const annualSalary=december&&m.annualNoMovement!==true?(ex.decimo13_status==="OK"?
    ex.decimo13_totals?.decimo13BrutoCents??null:null):0;
   const monthlyCpp=["OK","PARTIAL"].includes(ex.cpp_darf_status)?ex.cpp_darf_totals:null;
-  const annualCpp=december?(["OK","PARTIAL"].includes(ex.cpp_13_status)?ex.cpp_13_totals:null):{
+  const annualCpp=december&&m.annualNoMovement!==true?(["OK","PARTIAL"].includes(ex.cpp_13_status)?ex.cpp_13_totals:null):{
    cppEmpresaCents:0,cppRatCents:0,cppTotalCents:0};
   const sum=(field)=>monthlyCpp?.[field]!==null&&monthlyCpp?.[field]!==undefined&&
     annualCpp?.[field]!==null&&annualCpp?.[field]!==undefined?
@@ -547,7 +547,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      calculated.status==="error"?calculated.error:"Total da fórmula configurada";
     const partial=(field,total,...known)=>total!==null?money(total):known.some(Number.isSafeInteger)?money(known.filter(Number.isSafeInteger).reduce((a,b)=>a+b,0))+'<small class="fs12-pending-inline" title="'+esc(partialLabel(field)||"composição incompleta")+'">Parcial</small>':"—";
     const ex=m.extraction||{};
-    html+='<tr><td><strong>'+comp(m)+'</strong>'+(m.inFactorR===false?'<small class="fs12-no-movement" title="Mês adicional de consulta, excluído da soma do Fator R">Consulta</small>':'')+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':'')+'</td>'+
+    html+='<tr><td><strong>'+comp(m)+'</strong>'+(m.inFactorR===false?'<small class="fs12-no-movement" title="Mês adicional de consulta, excluído da soma do Fator R">Consulta</small>':'')+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':m.annualNoMovement===true?'<small class="fs12-no-movement" title="Sem movimento apenas no 13º; folha mensal preservada">13º sem mov.</small>':'')+'</td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
      '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
@@ -726,7 +726,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   const targetCompany=companyId,targetPa=pa;
   const key=m=>m.year+"-"+String(m.month).padStart(2,"0");
   const groupsFor=m=>m.noMovement===true?[]:["report","fgts","cpp","annual","cpp13"].filter(type=>
-   (!["annual","cpp13"].includes(type)||m.month===12)&&(force||
+   (!["annual","cpp13"].includes(type)||(m.month===12&&m.annualNoMovement!==true))&&(force||
    (plan?plan.get(key(m))?.includes(type)&&fs12GroupHasDocs(m,type):stale(m,type))));
   const todo=detail.months.map(m=>({m,groups:groupsFor(m)})).filter(item=>item.groups.length);
   if(!todo.length){if(plan)toast("Não há novos documentos legíveis nas pendências selecionadas.");return;}
