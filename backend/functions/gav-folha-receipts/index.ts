@@ -1,4 +1,4 @@
-import {parseReceipts} from "./receipt-parser.js";
+import {parseReceipts,selecionarVersoes} from "./receipt-parser.js";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.76.1";
 import {getDocumentProxy} from "npm:unpdf@0.12.2";
@@ -51,6 +51,15 @@ function receiptKind(name,year,month){
  return new RegExp("^RECIBOS? "+String(month).padStart(2,"0")+String(year)+"\\.PDF$").test(n)?"MENSAL":"";
 }
 
+// Recibos individuais complementam o conjunto mensal. Benefícios e demais
+// documentos não entram na seleção, ainda que tenham número de competência.
+function namedReceipt(name,year,month){
+ if(month<1||month>12)return false;
+ const n=String(name||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/\s+/g," ").trim();
+ if(/\b(VALE|VT|VA|ALIMENTACAO|TRANSPORTE|DCTFWEB|DIRF|FERIAS|RESCISAO|ADIANTAMENTO)\b/.test(n))return false;
+ const m=String(month).padStart(2,"0"),yy=String(year);
+ return new RegExp("^RECIBOS? (?:(?:[A-Z]+ )+)?"+m+"(?:"+yy+"|"+yy.slice(-2)+")(?: [A-Z]+)*\\.PDF$").test(n)&&!receiptKind(name,year,month);
+}
 async function device(req:Request){
  const token=(req.headers.get("authorization")||"").replace(/^Bearer /i,"");
  if(!/^gavp_[a-f0-9]{64}$/.test(token))deny("Autorize o GAV Folha no Compartilhamento.",401);
@@ -88,12 +97,20 @@ Deno.serve(async req=>{
   if(b.action==="list")return reply({cnpj:company.cnpj,year,documents:docs.map(d=>({id:d.id,name:d.file_name,month:d.month,kind:receiptKind(d.file_name,d.year,d.month),modified:d.drive_modified_at})).sort((a,b)=>a.month-b.month||a.name.localeCompare(b.name))});
   const doc=docs.find(d=>d.id===b.id);
   if(!doc)deny("Recibo não autorizado ou não indexado.",404);
-  const page=await readDoc(doc,company.id,await googleToken());
   const kind=receiptKind(doc.file_name,doc.year,doc.month);
-  let recibos;
-  try{recibos=parseReceipts(page.lines,{cnpj:company.cnpj,year,month:doc.month,kind});}
-  catch(first){try{recibos=parseReceipts(page.visual,{cnpj:company.cnpj,year,month:doc.month,kind});}
-  catch(second){deny("Não foi possível ler os valores do recibo: "+String(first?.message||"estrutura não reconhecida"),422);}}
-  return reply({cnpj:company.cnpj,year,month:doc.month,id:doc.id,name:doc.file_name,modified:doc.drive_modified_at,kind,recibos});
+  const access=await googleToken();
+  const candidatos=kind==="MENSAL"?[doc,...all.filter(d=>d.month===doc.month&&d.id!==doc.id&&namedReceipt(d.file_name,year,d.month))]:[doc];
+  if(candidatos.length>10)deny("Muitas versões dos recibos; conferir documentos.",409);
+  const lotes=[];
+  for(const d of candidatos){
+   const page=await readDoc(d,company.id,access);
+   let recibos;
+   try{recibos=parseReceipts(page.lines,{cnpj:company.cnpj,year,month:d.month,kind});}
+   catch(first){try{recibos=parseReceipts(page.visual,{cnpj:company.cnpj,year,month:d.month,kind});}
+   catch(second){deny("Não foi possível ler "+d.file_name+": "+String(first?.message||"estrutura não reconhecida"),422);}}
+   lotes.push({id:d.id,name:d.file_name,modified:d.drive_modified_at,recibos});
+  }
+  const resultado=selecionarVersoes(lotes);
+  return reply({cnpj:company.cnpj,year,month:doc.month,id:doc.id,name:doc.file_name,modified:doc.drive_modified_at,kind,...resultado});
  }catch(e){return reply({error:String(e?.message||"Consulta indisponível.").slice(0,200)},e?.status||502);}
 });
