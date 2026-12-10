@@ -101,16 +101,20 @@ Deno.serve(async req=>{
   const access=await googleToken();
   const candidatos=kind==="MENSAL"?[doc,...all.filter(d=>d.month===doc.month&&d.id!==doc.id&&namedReceipt(d.file_name,year,d.month))]:[doc];
   if(candidatos.length>10)deny("Muitas versões dos recibos; conferir documentos.",409);
-  const lotes=[];
+  const lotes=[],falhas=[];
   for(const d of candidatos){
-   const page=await readDoc(d,company.id,access);
-   let recibos;
-   try{recibos=parseReceipts(page.lines,{cnpj:company.cnpj,year,month:d.month,kind});}
-   catch(first){try{recibos=parseReceipts(page.visual,{cnpj:company.cnpj,year,month:d.month,kind});}
-   catch(second){deny("Não foi possível ler "+d.file_name+": "+String(first?.message||"estrutura não reconhecida"),422);}}
-   lotes.push({id:d.id,name:d.file_name,modified:d.drive_modified_at,recibos});
+   try{
+    const page=await readDoc(d,company.id,access);
+    let recibos;
+    try{recibos=parseReceipts(page.lines,{cnpj:company.cnpj,year,month:d.month,kind});}
+    catch(first){try{recibos=parseReceipts(page.visual,{cnpj:company.cnpj,year,month:d.month,kind});}
+    catch(second){throw Error(String(first?.message||"estrutura não reconhecida"));}}
+    lotes.push({id:d.id,name:d.file_name,modified:d.drive_modified_at,recibos});
+   }catch(e){falhas.push({competencia:year+"-"+String(d.month).padStart(2,"0"),empregado:"",codigo:"",motivo:"Não foi possível ler "+d.file_name+": "+String(e?.message||"estrutura não reconhecida")});}
   }
+  if(!lotes.length)deny(falhas[0]?.motivo||"Nenhum recibo legível.",422);
   const resultado=selecionarVersoes(lotes);
+  resultado.ocorrencias.push(...falhas);
   return reply({cnpj:company.cnpj,year,month:doc.month,id:doc.id,name:doc.file_name,modified:doc.drive_modified_at,kind,...resultado});
  }catch(e){return reply({error:String(e?.message||"Consulta indisponível.").slice(0,200)},e?.status||502);}
 });
