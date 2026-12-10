@@ -40,7 +40,13 @@ export function parseReceipts(input,{cnpj,year,month,kind}){
   if(!totals)throw Error("Totais ausentes.");
   const pro=cents(totals[1]),des=cents(totals[2]);
   const liq=cents(get(new RegExp("VALOR LIQUIDO\\s*:\\s*("+money+")","i"),"Líquido ausente."));
-  if(pro-des!==liq||rows.reduce((s,r)=>s+r.valores.reduce((x,y)=>x+y,0),0)!==pro+des)throw Error("Valores do recibo não conciliam.");
+  if(pro-des!==liq)throw Error("Totais do recibo não conciliam.");
+  const sum=rs=>rs.reduce((s,r)=>s+r.valores.reduce((x,y)=>x+y,0),0);
+  if(sum(rows)!==pro+des){
+   const info=rows.filter(r=>r.codigo==="997"&&/ACIDENTE DE TRABALHO/i.test(r.descricao));
+   if(!info.length||sum(rows)-sum(info)!==pro+des)throw Error("Valores dos eventos não conciliam com os totais do recibo.");
+   for(const r of info)r.informativo=true;
+  }
   const base=label=>cents(get(new RegExp(label+"\\s+("+money+")","i"),"Base ausente: "+label));
   const r={cnpj,year,month,kind,parcela,cpf,nome,codigo,id,adm,pagamento,rows,pro,des,liq,salario:base("Salario Base"),baseINSS:base("Salario Contrib\\.? INSS"),baseFGTS:base("Base de Calculo FGTS"),fgts:base("Valor FGTS do mes"),baseIRRF:base("Base de Calculo IRRF")};
   const key=cpf+":"+parcela+":"+id;
