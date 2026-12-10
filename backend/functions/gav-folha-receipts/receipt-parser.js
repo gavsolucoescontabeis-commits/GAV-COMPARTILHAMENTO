@@ -21,8 +21,16 @@ export function parseReceipts(input,{cnpj,year,month,kind}){
   else {const m=ref.match(/^([A-Z]{3})\/(20\d{2})$/i);if(!m||meses.indexOf(m[1].toUpperCase())+1!==month||Number(m[2])!==year)throw Error("Competência divergente.");}
   const cpf=dig(get(/CPF\s*:\s*([\d.-]{11,15})/i,"CPF do empregado ausente."));if(cpf.length!==11)throw Error("CPF inválido.");
   const nome=get(/Nome do Funcionario\s+(.+?)\s+CPF\s*:/i,"Nome do empregado ausente.");
-  const codigo=get(/Num\.?\s*Recibo\s+[^\s]+\s+Codigo\s+([^\s]+)/i,"Código do empregado ausente.");
-  const id=get(/Num\.?\s*Recibo\s+([^\s]+)/i,"Número de recibo ausente.");
+  // Alguns PDFs intercalam rótulos/valores. Não exigir adjacência
+  // entre o número do recibo e o código do trabalhador.
+  const cab=b.split(/Codigo\s+Descricao do Evento/i)[0];
+  const idMatch=cab.match(/Num\.?\s*Recibo\s+(\d{2}-\d{2}\.\d{2}-\d{4}-\d{5})/i)||cab.match(/\b(\d{2}-\d{2}\.\d{2}-\d{4}-\d{5})\b/);
+  if(!idMatch)throw Error("Número de recibo ausente.");
+  const id=idMatch[1];
+  const codigoMatch=cab.match(/\bCodigo\s+(\d{5}\s*-\s*\d)\b/i);
+  const codigos=[...new Set([...cab.matchAll(/(?:^|\s)(\d{5}\s*-\s*\d)(?=\s|$)/g)].map(m=>m[1].replace(/\s/g,"")))];
+  const codigo=codigoMatch?codigoMatch[1].replace(/\s/g,""):codigos.length===1?codigos[0]:"";
+  if(!codigo)throw Error("Código do empregado ausente ou ambíguo.");
   const adm=iso(get(/Data de Admissao\s+(\d{2}\/\d{2}\/(?:\d{4}|\d{2}))/i,"Admissão ausente."));
   const pagamento=iso(get(/Dt\s*Pagto\s+(\d{2}\/\d{2}\/(?:\d{4}|\d{2}))/i,"Pagamento ausente."));
   const tab=b.match(/Codigo\s+Descricao do Evento\s+Referencia\s+Vencimentos\s+Descontos\s+(.*?)\s+(?:Banco para Deposito\s+)?TOTAIS\s*:/i);
