@@ -1,3 +1,4 @@
+import {parseReceipts} from "./receipt-parser.js";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.76.1";
 import {getDocumentProxy} from "npm:unpdf@0.12.2";
@@ -88,6 +89,11 @@ Deno.serve(async req=>{
   const doc=docs.find(d=>d.id===b.id);
   if(!doc)deny("Recibo não autorizado ou não indexado.",404);
   const page=await readDoc(doc,company.id,await googleToken());
-  return reply({cnpj:company.cnpj,year,month:doc.month,id:doc.id,name:doc.file_name,modified:doc.drive_modified_at,kind:receiptKind(doc.file_name,doc.year,doc.month),...page});
+  const kind=receiptKind(doc.file_name,doc.year,doc.month);
+  let recibos;
+  try{recibos=parseReceipts(page.lines,{cnpj:company.cnpj,year,month:doc.month,kind});}
+  catch(first){try{recibos=parseReceipts(page.visual,{cnpj:company.cnpj,year,month:doc.month,kind});}
+  catch(second){deny("Não foi possível ler os valores do recibo: "+String(first?.message||"estrutura não reconhecida"),422);}}
+  return reply({cnpj:company.cnpj,year,month:doc.month,id:doc.id,name:doc.file_name,modified:doc.drive_modified_at,kind,recibos});
  }catch(e){return reply({error:String(e?.message||"Consulta indisponível.").slice(0,200)},e?.status||502);}
 });
