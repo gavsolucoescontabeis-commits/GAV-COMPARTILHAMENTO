@@ -20,6 +20,9 @@ const model=createOfficeAccess({
 });
 const initial=model.page();
 assert.ok(initial.includes("Usuários dos escritórios"));
+assert.ok(initial.includes("Integrações GAV"));
+assert.ok(initial.includes("Autorizar GAV Fiscal"));
+assert.ok(initial.includes("Autorizar GAV Folha"));
 assert.ok(initial.includes("Central de Documentos"));
 assert.ok(initial.includes("Módulo FS12"));
 assert.ok(initial.includes("fc028f62-0a92-4e99-a4c9-4253d9438ad2"));
@@ -47,3 +50,20 @@ assert.ok(management.includes('db.auth.admin.createUser'),"Cadastro usa autentic
 assert.ok(management.includes('if(!admin)deny('),"Somente administrador principal gerencia acesso");
 assert.ok(management.includes('if(action==="setActive")'),"Revogação do acesso disponível");
 console.log("Acessos: TTM/DS, login pessoal, documentos, PDF, FS12 e revogação - verificações OK.");
+
+const calls=[];
+const integration=createOfficeAccess({
+ invoke:async(fn,action)=>{calls.push([fn,action]);if(fn==="gav-office-access")return {users:[]};if(action==="authorization-status")return {authorized:fn==="gav-fiscal-credit"};throw Error("Unexpected mutation");},
+ esc:x=>String(x).replace(/&/g,"&amp;").replace(/"/g,"&quot;"),
+ refresh:()=>{},toast:()=>{},offices:()=>offices
+});
+await integration.load();
+assert.deepEqual(calls.sort(),[["gav-fiscal-credit","authorization-status"],["gav-folha-receipts","authorization-status"],["gav-office-access","list"]].sort());
+const integrationHtml=integration.page();
+assert.ok(integrationHtml.includes("Autorização gerada — válida para todas as empresas ativas."));
+assert.ok(integrationHtml.includes("Autorizar GAV Folha"));
+assert.ok(integrationHtml.includes("Gerar nova autorização"));
+assert.equal((integrationHtml.match(/>Integrações GAV</g)||[]).length,1);
+assert.ok(portal.includes('GAV_PORTAL_VERSION="0.13.66"')&&JSON.parse(read("version.json")).version==="0.13.66");
+assert.ok(read("index.html").includes('portal.js?v=0.13.66"'));
+console.log("Integrações: estados independentes, consultas sem renovar credencial e versão sincronizada — OK.");

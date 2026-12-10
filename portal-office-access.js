@@ -8,7 +8,7 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
  const officeName=id=>offices().find(o=>o.id===id)?.display_name||"Escritório";
  function fiscalPanel(){
   const status=fiscalStatus===null?"Status ainda não consultado.":fiscalStatus.authorized?"Autorização gerada — válida para todas as empresas ativas.":"Não autorizado.";
-  return '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Integrações GAV</h3>'+
+  return '<div class="card card-pad" style="margin:15px 0">'+
    '<div class="gav-access-user"><div class="gav-access-details"><strong>GAV Fiscal</strong><small>'+esc(status)+'</small>'+
    '<p class="subtle">Acesso técnico somente para consulta dos Resumos de Créditos da DCTFWeb. Uma autorização para todas as empresas. Não depende do FS12.</p>'+
    '<p class="subtle">A autorização gerada não comprova que o Fiscal já foi conectado neste computador.</p></div></div>'+
@@ -37,7 +37,7 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
  }
  function folhaPanel(){
   const status=folhaStatus===null?"Status ainda não consultado.":folhaStatus.authorized?"Autorização gerada — piloto: Condomínio Ouro Negro.":"Não autorizado.";
-  return '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Integrações GAV</h3>'+
+  return '<div class="card card-pad" style="margin:15px 0">'+
    '<div class="gav-access-user"><div class="gav-access-details"><strong>GAV Folha</strong><small>'+esc(status)+'</small>'+
    '<p class="subtle">Acesso técnico de leitura dos recibos de pagamento do Condomínio Ouro Negro. Não altera documentos nem interfere no Fiscal.</p>'+
    '<p class="subtle">A autorização gerada não comprova que o Folha já foi conectado neste computador.</p></div></div>'+
@@ -67,9 +67,9 @@ export function createOfficeAccess({invoke,esc,refresh,toast,offices}){
  function page(){
   const opts=allowed();
   let out='<div class="gav-office-access"><div class="page-head"><div><div class="eyebrow">ADMINISTRAÇÃO GAV · PERMISSÕES INDIVIDUAIS</div>'+
-   '<h1>Usuários e acessos</h1><p>Permissões dos escritórios e integrações entre os sistemas GAV.</p></div></div>'+fiscalPanel()+folhaPanel()+
+   '<h1>Usuários e acessos</h1><p>Permissões dos escritórios e integrações entre os sistemas GAV.</p></div></div><h2 class="block-title" style="margin-top:15px">Integrações GAV</h2>'+fiscalPanel()+folhaPanel()+
    '<div class="gav-access-note">Acesso por escritório: o usuário autorizado pode consultar as empresas atuais e futuras do seu escritório. Não há acesso aos demais escritórios, ao Processamento ou à administração GAV. Documentos apenas publicados; FS12 é um levantamento preliminar.</div>'+
-   '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Cadastrar um usuário</h3>'+
+   '<div class="card card-pad" style="margin:15px 0"><h3 class="block-title">Usuários dos escritórios</h3><p class="subtle">Cadastrar um usuário</p>'+
    '<form id="gav-office-create"><div class="gav-access-form"><label>Escritório<select class="input" id="gav-office-id" required>'+
     opts.map(o=>'<option value="'+esc(o.id)+'">'+esc(o.display_name)+'</option>').join("")+'</select></label>'+
    '<label>E-mail individual de acesso<input class="input" id="gav-office-email" type="email" maxlength="254" autocomplete="off" required placeholder="usuario@escritorio.com.br"></label></div>'+
