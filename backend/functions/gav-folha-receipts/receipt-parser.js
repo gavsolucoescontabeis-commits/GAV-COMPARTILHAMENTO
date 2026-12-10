@@ -55,3 +55,31 @@ export function parseReceipts(input,{cnpj,year,month,kind}){
  }
  return [...results.values()];
 }
+
+// Todas as vias de um documento já foram deduplicadas pelo parser.
+// Versões de um mesmo recibo: aceitar a mais recente somente se a identidade
+// completa for igual. Nomes de arquivo e valores não autorizam somar folhas.
+export function selecionarVersoes(lotes){
+ const escolhidos=new Map(),conflitos=new Map(),revisoes=[];
+ for(const lote of lotes)for(const r of lote.recibos){
+  const k=r.cpf+":"+r.parcela;
+  const fonte={id:lote.id,nome:lote.name,modified:lote.modified};
+  if(conflitos.has(k))continue;
+  const v=escolhidos.get(k);
+  if(!v){escolhidos.set(k,{...r,fonte});continue;}
+  const {fonte:antiga,...anterior}=v;
+  const identidade=["cnpj","year","month","kind","parcela","cpf","adm","codigo","id","pagamento"];
+  if(!identidade.every(x=>anterior[x]===r[x])){
+   conflitos.set(k,{competencia:r.year+"-"+String(r.month).padStart(2,"0"),empregado:r.nome,codigo:"",motivo:"Recibos diferentes para o mesmo empregado; identidade divergente."});escolhidos.delete(k);continue;
+  }
+  if(JSON.stringify(anterior)===JSON.stringify(r))continue;
+  const dataA=Date.parse(antiga.modified),dataB=Date.parse(fonte.modified);
+  if(!Number.isFinite(dataA)||!Number.isFinite(dataB)||dataA===dataB){
+   conflitos.set(k,{competencia:r.year+"-"+String(r.month).padStart(2,"0"),empregado:r.nome,codigo:"",motivo:"Versões conflitantes sem data de atualização distinta."});escolhidos.delete(k);continue;
+  }
+  const novo=dataB>dataA?{...r,fonte}:v;
+  revisoes.push({competencia:r.year+"-"+String(r.month).padStart(2,"0"),empregado:r.nome,anterior:dataB>dataA?antiga:fonte,atual:novo.fonte});
+  escolhidos.set(k,novo);
+ }
+ return {recibos:[...escolhidos.values()],ocorrencias:[...conflitos.values()],revisoes};
+}
