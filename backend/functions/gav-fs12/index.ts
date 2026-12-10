@@ -270,7 +270,8 @@ Deno.serve(async(req:Request)=>{
     (mark.end_year==null||mark.end_month==null||Number(mark.end_year)*12+Number(mark.end_month)>=months[0].year*12+months[0].month));
    const earliest=Math.min(...years,...relevant.map((mark:any)=>Number(mark.start_year)));
    const activityYears=Array.from({length:Math.max(...years)-Math.max(2021,earliest)+1},(_,n)=>Math.max(2021,earliest)+n);
-   const allForActivity=await pageDocuments(companyId,relevant.length?activityYears:years,relevant.length>0||access.isAdmin);
+   const annualMarks=marks.filter((m:any)=>Number(m.start_month)===13&&m.end_year===null&&years.includes(Number(m.start_year)));
+   const allForActivity=await pageDocuments(companyId,relevant.length?activityYears:years,relevant.length>0||annualMarks.length>0||access.isAdmin);
    const all=access.isAdmin?allForActivity:allForActivity.filter((doc:any)=>doc.review_status==="APROVADO"&&!!doc.published_at);
    const eligible=new Set([...keys,...months.filter(m=>m.month===12).flatMap(m=>[String(m.year)+"-11",String(m.year)+"-12",String(m.year)+"-13"])]);
    const manifest:any={};
@@ -305,7 +306,7 @@ Deno.serve(async(req:Request)=>{
    const annualNoMovement=(p:any)=>{
     if(p.month!==12||!marks.some((m:any)=>Number(m.start_month)===13&&Number(m.start_year)===p.year&&m.end_year===null))return false;
     const d=manifest[p.key],ex=extracted.get(p.key) as any;
-    return ![...d.annual13Report,...d.annual13Receipt,...d.annual13Darf,...d.annual13Dctf,...d.annual13FiscalReceipt].length&&![ex?.decimo13_totals,ex?.cpp_13_totals].some(g=>Object.values(g||{}).some(n=>typeof n==="number"&&n>0));
+    return !allForActivity.some((doc:any)=>Number(doc.year)===p.year&&!["REMOVIDO","BLOQUEADO"].includes(doc.review_status)&&!!annualKind(doc))&&!![ex?.decimo13_totals,ex?.cpp_13_totals].some(g=>Object.values(g||{}).some(n=>typeof n==="number"&&n>0));
    };
    const formula=automated?null:checked(await db.from("gav_fs12_formulas").select("expression")
     .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());

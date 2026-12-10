@@ -64,6 +64,8 @@ assert.ok(integrationHtml.includes("Autorização gerada — válida para todas 
 assert.ok(integrationHtml.includes("Autorizar GAV Folha"));
 assert.ok(integrationHtml.includes("Gerar nova autorização"));
 assert.equal((integrationHtml.match(/>Integrações GAV</g)||[]).length,1);
-assert.ok(portal.includes('GAV_PORTAL_VERSION="0.13.66"')&&JSON.parse(read("version.json")).version==="0.13.66");
-assert.ok(read("index.html").includes('portal.js?v=0.13.66"'));
+const release=JSON.parse(read("version.json")).version;
+assert.ok(/^\d+\.\d+\.\d+$/.test(release));
+assert.ok(portal.includes('GAV_PORTAL_VERSION="'+release+'"'));
+assert.ok(read("index.html").includes('portal.js?v='+release+'"'));
 console.log("Integrações: estados independentes, consultas sem renovar credencial e versão sincronizada — OK.");

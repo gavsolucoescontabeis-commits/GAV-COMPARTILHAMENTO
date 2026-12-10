@@ -48,3 +48,5 @@ assert.equal(classify.processingInactivePeriod(annualMark,"x","FOLHA",2026,12),n
 assert.equal(classify.contentEvidence("Recibo de Entrega da Declaração de Débitos e Créditos Tributários Federais - DCTFWeb CNPJ/CPF 19.870.395/0001-01 Período de apuração 2026",2026,13,"19870395000101"),"dctf");
 assert.equal(classify.contentEvidence("Recibo de Entrega da Declaração de Débitos e Créditos Tributários Federais - DCTFWeb CNPJ/CPF 19.870.395/0001-01 Período de apuração 2026",2026,12,"19870395000101"),null);
 console.log("Processamento: nomes concatenados, conteúdo e inatividade anual isolada — OK.");
+
+assert.equal(classify.payrollArtifactEvidence({file_name:"Recibo DCTWEB 13º 2026.pdf",relative_path:"132026",mime_type:"application/pdf"},2026,13),null);

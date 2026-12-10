@@ -71,6 +71,7 @@ function payrollArtifactEvidence(doc,year,month){
  if(doc.mime_type&&!["application/pdf","image/jpeg","image/png","image/webp"].includes(doc.mime_type))return null;
  const n=processingName(doc.file_name);
  if(!safePath(doc)||!sameCompetence(doc.file_name,year,month))return null;
+ if(/(?:DCTF|DCTWEB|DCTFWE|CTFWEB|DTCTF|DTCF|DCFT|DCTFW|DCTFWEB)/.test(n.replace(/\s/g,"")))return null;
  if(/\b(DCTF\w*|CTFWEB|WEB|ESOCIAL|E SOCIAL|FGTS|INSS|GPS|DARF|GRF|CERTIFICADOS?|VT|VA|VALE|TRANSPORTE|ALIMENTACAO|RESCISAO|RESCISORIO|FERIAS|ADMISSAO|ADMISSOES|PARCELAMENTO|ATRASO|MULTA|MAED|IMPOSTO|TRIBUTO|CONSIGNADO)\b/.test(n))return null;
  if(month!==13&&/\bPARCELA\b/.test(n))return null;
  if(/^RECIBOS?\b/.test(n))return "payrollReceipt";
@@ -90,7 +91,7 @@ function contentCandidate(doc,year,month){
  if(doc.mime_type!=="application/pdf"||!safePath(doc)||!sameCompetence(doc.file_name,year,month))return false;
  const n=processingName(doc.file_name);
  if(/\b(RESCISAO|RESCISORIO|FERIAS|PARCELAMENTO|ATRASO|MULTA|MAED|VALE|CERTIFICADOS?|CONSIGNADO)\b/.test(n))return false;
- return /RECIB|RECBO|RECI[BV]|DCTF|CTFWEB|RELAT|FOLHA|HOLERIT|DARF|FGTS|GPS|DECLARAC/.test(n);
+ return /RECIB|RECBO|RECI[BV]|DCTF|DCTWEB|CTFWEB|DTCF|DCFT|RELAT|FOLHA|HOLERIT|DARF|FGTS|GPS|DECLARAC/.test(n);
 }
 function contentEvidence(raw,year,month,cnpj){
  const n=normalized(raw);
@@ -303,7 +304,7 @@ Deno.serve(async(req:Request)=>{
   for(const d of unresolved){
    const flags=evidenceByCompany.get(d.company_id)||{darf:null,fgts:null,dctf:null,gps:null,parcelamento:null,payrollReceipt:null,payrollReport:null};
    const n=processingName(d.file_name);
-   const fiscalCandidate=/DCTF|CTFWEB|DECLARAC|RECIB|RECBO/.test(n);
+   const fiscalCandidate=/DCTF|DCTWEB|CTFWEB|DTCF|DCFT|DECLARAC|RECIB|RECBO/.test(n);
    const salaryCandidate=/RECIB|RECBO|RELAT|FOLHA|HOLERIT/.test(n);
    if(!(fiscalCandidate&&!flags.dctf)&&!(salaryCandidate&&(!flags.payrollReceipt||!flags.payrollReport)))continue;
    const key=d.id+":"+d.drive_modified_at+":"+year+":"+month;
