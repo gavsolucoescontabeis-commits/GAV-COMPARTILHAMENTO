@@ -35,6 +35,7 @@ jobs:
           node --check --input-type=module < fs12-formula.js
           node scripts/test_fs12_formula.mjs
           node scripts/test_fs12_extraction.mjs
+          node scripts/test_fs12_darf_complete.mjs
           node scripts/test_fs12_cpp_preview.mjs
           node scripts/test_processing_competence.mjs
           node scripts/test_processing_payroll_system.mjs

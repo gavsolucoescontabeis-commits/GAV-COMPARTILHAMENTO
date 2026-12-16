@@ -4,7 +4,7 @@ const fs=readFileSync(new URL("../backend/functions/gav-fs12/index.ts",import.me
 const processing=readFileSync(new URL("../backend/functions/gav-processing-summary/index.ts",import.meta.url),"utf8");
 const chunk=(source,start,end)=>source.slice(source.indexOf(start),source.indexOf(end));
 const js=s=>s.replace(/:unknown\b|:any\b|:number\b|:string\b/g,"").replace(/\):(?:"[^"]+"\|)*"[^"]+"\|null\s*\{/g,"){");
-const classify=new Function(js(chunk(fs,"function normalize(","async function authorized("))+"\nreturn kind;")();
+const classify=new Function(js(chunk(fs,"function normalize(","// Classify annual documents"))+"\nreturn kind;")();
 const processingClassify=new Function(js(chunk(processing,"function normalized(","function evidence("))+js(chunk(processing,"function payrollArtifactEvidence(","// DARF mensal"))+"\nreturn payrollArtifactEvidence;")();
 const doc=name=>({file_name:name,relative_path:"082026",mime_type:"application/pdf",category:"FOLHA",month:8,year:2026});
 const cases=[

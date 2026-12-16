@@ -287,7 +287,16 @@ export function parseCompleteDarf(pages,expected={}){
   if(code==="1138")employer+=nums[0];
   if(code==="1646")rat+=nums[0];
  }
- const totals=amounts(lines[end]);
+ // SENDA may place the numeric cells a few points below the TOTAIS label.
+ // Accept only adjacent lines made entirely of monetary values; stop before
+ // the footer/barcode/another block. Still require exact reconciliation.
+ let totalText=lines[end];
+ for(let i=end+1;i<Math.min(end+5,lines.length);i++){
+  if(!/^(?:\d[\d.]*,\d{2})(?:\s+\d[\d.]*,\d{2})*$/.test(lines[i]))break;
+  if(amounts(totalText).length>=4)break;
+  totalText+=" "+lines[i];
+ }
+ const totals=amounts(totalText);
  if(totals.length<2||totals.length>4||totals[0]!==principal||totals.at(-1)!==total||totals.slice(1,-1).reduce((a,b)=>a+b,0)!==charges||principal+charges!==total)return fail();
  if(!Number.isSafeInteger(total))return fail();
  return {status:"OK",totals:{cppEmpresaCents:employer,cppRatCents:rat,cppTotalCents:employer+rat},
@@ -350,7 +359,7 @@ export function parseCppDarf(pages,expected={}) {
  return {status:total!==null?"OK":(employer!==null||rat!==null?"PARTIAL":"NO_TOTAL"),
   totals,reason:total!==null?
    "CPP do DARF: principal 1138 (empresa) + 1646 (RAT ajustado). INSS do trabalhador e terceiros excluídos; emissão não comprova pagamento nem débito original.":
-   "DARF sem composição integral reconciliada e sem ambos os códigos 1138 e 1646 identificados. Conferir a composição da guia; DCTFWeb é complementar."};
+   "Não foi possível reconciliar a composição do DARF. Código ausente em guia completa vale zero; documento incompleto exige conferência."};
 }
 
 export function parseCppDctf(pages,expected={}){

@@ -22,7 +22,8 @@ const groupKeys:Record<string,string[]>={report:["report","receipt"],fgts:["fgts
 const order=["report","fgts","cpp","annual","cpp13"];
 async function signature(m:any,group:string){
  const d=m.documents||{};
- const value="v1|"+(groupKeys[group]||[]).flatMap(k=>(d[k]||[]).map((x:any)=>k+":"+x.id+":"+String(x.modifiedAt||""))).sort().join("|");
+ // Reprocessar uma vez só as pendências da CPP com o leitor corrigido.
+ const value=(group==="cpp"||group==="cpp13"?"v2-cpp|":"v1|")+(groupKeys[group]||[]).flatMap(k=>(d[k]||[]).map((x:any)=>k+":"+x.id+":"+String(x.modifiedAt||""))).sort().join("|");
  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))).map(n=>n.toString(16).padStart(2,"0")).join("");
 }
 const currentPa=()=>{
@@ -64,7 +65,7 @@ async function readPages(documentId:string,type:string,companyId:string,access:s
   const pages=[];
   for(const n of nums){
    const page=await pdf.getPage(n),txt=await page.getTextContent();
-   const viewport=["fgtsDetail","dctf"].includes(type)?page.getViewport({scale:1}):null;
+   const viewport=["fgtsDetail","dctf","darf"].includes(type)?page.getViewport({scale:1}):null;
    const lines=groupPdfTextItems(txt.items,viewport);
    const stream=type==="dctf"?txt.items.map((it:any)=>String(it.str||"")).filter(Boolean):null;
    pages.push({page:n,lines,stream});

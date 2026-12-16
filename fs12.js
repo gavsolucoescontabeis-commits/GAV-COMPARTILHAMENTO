@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.62";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.68";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -515,7 +515,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     '<div class="fs12-formula-actions"><button type="button" class="btn btn-dark btn-small" data-fs="save-formula" '+(formulaSaving||preview()?'disabled':'')+'>Salvar fórmula</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="reset-formula">Padrão</button>'+
     '<button type="button" class="btn btn-line btn-small" data-fs="cancel-formula">Fechar</button></div>'+
-    '<p class="fs12-note">Fórmula de apoio: DARF completo é suficiente para CPP/RAT da guia. Quando disponível, a DCTFWeb complementa com o débito apurado antes das compensações. A origem está na dica da célula. Os valores não comprovam pagamento.</p></div>';
+    '<p class="fs12-note">Fórmula de apoio: DARF completo: CPP/RAT ausentes valem zero; somente os valores existentes compõem a fórmula. Quando disponível, a DCTFWeb complementa com o débito apurado antes das compensações. A origem está na dica da célula. Os valores não comprovam pagamento.</p></div>';
   }
   if(error)html+='<div class="fs12-warning" role="alert">'+esc(error)+'</div>';
   if(pop)html+='<div class="fs12-workspace" role="status"><strong>Leitura automática:</strong> '+esc(pop.message)+
@@ -713,7 +713,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     // O FGTS Digital pode entregar PDFs com rotação 90°. Usar Y bruto do
     // PDF nesses arquivos lê COLUNAS como linhas e perde códigos 11/12.
     // O viewport transforma as coordenadas para a orientação VISUAL.
-    const viewport=["fgtsDetail","dctf"].includes(type)?page.getViewport({scale:1}):null;
+    const viewport=["fgtsDetail","dctf","darf"].includes(type)?page.getViewport({scale:1}):null;
     const lines=groupPdfTextItems(txt.items,viewport);
     const stream=type==="dctf"?txt.items.map(item=>String(item.str||"")).filter(Boolean):null;
     pages.push({page:n,lines,stream});
