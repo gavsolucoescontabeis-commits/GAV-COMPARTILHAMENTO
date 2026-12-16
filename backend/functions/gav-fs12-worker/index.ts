@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.76.1";
 import {getDocumentProxy} from "npm:unpdf@0.12.2";
-import {groupPdfTextItems} from "./fs12-extract.js";
+import {groupPdfTextItems,identifyFs12Pdf,FS12_IDENTITY_VERSION} from "./fs12-extract.js";
 import {readFs12Row,fs12PendingGroups,fs12GroupStale,fs12GroupHasDocs} from "./fs12.js";
 const db=createClient(Deno.env.get("SUPABASE_URL")!,(JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}").default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!,{auth:{persistSession:false,autoRefreshToken:false}});
 const reply=(body:any,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
@@ -39,7 +39,7 @@ async function fs12(action:string,body:any,headers:Headers){
  return response.json();
 }
 async function readPages(documentId:string,type:string,companyId:string,access:string){
- const doc=get(await db.from("gav_documents").select("id,company_id,drive_file_id,drive_folder_link_id,drive_modified_at,mime_type").eq("id",documentId).eq("company_id",companyId).eq("review_status","APROVADO").not("published_at","is",null).eq("mime_type","application/pdf").maybeSingle());
+ const doc=get(await db.from("gav_documents").select("id,company_id,drive_file_id,drive_folder_link_id,drive_modified_at,mime_type,year,month").eq("id",documentId).eq("company_id",companyId).eq("review_status","APROVADO").not("published_at","is",null).eq("mime_type","application/pdf").maybeSingle());
  if(!doc)throw Error("Drive: documento não autorizado");
  const folder=get(await db.from("gav_drive_folders").select("drive_folder_id").eq("id",doc.drive_folder_link_id).eq("company_id",companyId).eq("is_active",true).maybeSingle());
  if(!folder)throw Error("Drive: pasta não autorizada");
@@ -60,7 +60,7 @@ async function readPages(documentId:string,type:string,companyId:string,access:s
   if(type==="dctf"&&pdf.numPages>30)throw Error("DCTFWeb acima de 30 páginas");
   const nums=type==="dctf"||type==="receipt"?Array.from({length:pdf.numPages},(_,i)=>i+1):
    type==="fgtsDetail"?Array.from({length:Math.min(pdf.numPages,30)},(_,i)=>i+1):
-   type==="report"?(pdf.numPages<=6?Array.from({length:pdf.numPages},(_,i)=>i+1):[...new Set([1,2,pdf.numPages-2,pdf.numPages-1,pdf.numPages])]):
+   (type==="report"||type==="identify")?(pdf.numPages<=6?Array.from({length:pdf.numPages},(_,i)=>i+1):[...new Set([1,2,pdf.numPages-2,pdf.numPages-1,pdf.numPages])]):
    Array.from({length:Math.min(pdf.numPages,4)},(_,i)=>i+1);
   const pages=[];
   for(const n of nums){
@@ -68,7 +68,8 @@ async function readPages(documentId:string,type:string,companyId:string,access:s
    const viewport=["fgtsDetail","dctf","darf"].includes(type)?page.getViewport({scale:1}):null;
    const lines=groupPdfTextItems(txt.items,viewport);
    const stream=type==="dctf"?txt.items.map((it:any)=>String(it.str||"")).filter(Boolean):null;
-   pages.push({page:n,lines,stream});
+   const visual=type==="identify"?groupPdfTextItems(txt.items,page.getViewport({scale:1})):null;
+   pages.push({page:n,lines,stream,visual});
   }
   return pages;
  }finally{await pdf.destroy();}
@@ -92,10 +93,14 @@ Deno.serve(async req=>{
   const data=await fs12("company",{companyId,pa,leaseToken:lease},req.headers);
   const months=Array.isArray(data.months)?data.months:[];
   let job:any=null;
+  const pendingAnnualYears=new Set(months.filter((m:any)=>m.month===12&&fs12PendingGroups(m).some((g:string)=>g==="annual"||g==="cpp13")).map((m:any)=>m.year));
   // Current factor-R period first, additional consultation month last.
   for(const m of [...months.filter((x:any)=>x.inFactorR!==false),...months.filter((x:any)=>x.inFactorR===false)]){
-   if(m.noMovement===true)continue;
    const pending=new Set(fs12PendingGroups(m));
+   // Se a folha foi marcada sem movimento, só investigar PDFs novos, sem
+   // modificar a marca; um documento classificado é evidência de retomada.
+   const unknown=m.documents?.unidentified||[];
+   if(m.noMovement!==true){
    for(const group of order){
     if(!fs12GroupHasDocs(m,group)||(!pending.has(group)&&!fs12GroupStale(m,group,false)))continue;
     if(group==="fgts"&&!(m.documents?.fgts||[]).length)continue;
@@ -103,6 +108,14 @@ Deno.serve(async req=>{
     // Completed read attempts are retried only for changed source files; transient errors retry after 15 minutes.
     if(previous?.sig===sig&&(previous.state==="DONE"||Date.now()-Date.parse(previous.at)<15*60000))continue;
     job={m,group,key,sig};break;
+   }
+   }
+   if(!job&&(pending.size||m.noMovement===true||(m.month===11&&pendingAnnualYears.has(m.year)))){
+    for(const doc of unknown){
+     const key="identity/"+doc.id,sig="v"+FS12_IDENTITY_VERSION+"|"+String(doc.modifiedAt),prior=attempts[key];
+     if(prior?.sig===sig&&Date.now()-Date.parse(prior.at)<15*60000)continue;
+     job={m,group:"identity",key,sig,doc};break;
+    }
    }
    if(job)break;
   }
@@ -113,6 +126,27 @@ Deno.serve(async req=>{
   attempts[job.key]={sig:job.sig,at:new Date().toISOString(),state:"RUNNING"};
   if(get(await db.rpc("gav_fs12_worker_attempt",{p_token:lease,p_pa:pa,p_attempts:attempts}))!==true)throw Error("Lease expirado");
   const access=await googleToken();
+  if(job.group==="identity"){
+   try{
+    const doc=job.doc;
+    const pages=await readPages(doc.id,"identify",companyId,access);
+    const expected={year:doc.year,month:doc.month,cnpj:data.company.cnpj,legalName:data.company.legalName};
+    let kind=identifyFs12Pdf(pages,expected);
+    if(kind==="none")kind=identifyFs12Pdf(pages.map(p=>({...p,lines:p.visual||p.lines})),expected);
+    if(get(await db.rpc("gav_fs12_worker_valid_lease",{p_token:lease}))!==true)throw Error("Lease expirado");
+    // Confere novamente a versão indexada antes da gravação.
+    const current=get(await db.from("gav_documents").select("id,drive_modified_at,year,month").eq("id",doc.id).eq("company_id",companyId).eq("review_status","APROVADO").not("published_at","is",null).maybeSingle());
+    if(!current||Date.parse(current.drive_modified_at)!==Date.parse(doc.modifiedAt)||current.year!==doc.year||current.month!==doc.month)throw Error("Drive: arquivo alterado durante identificação");
+    get(await db.from("gav_fs12_pdf_identity").upsert({document_id:doc.id,company_id:companyId,year:doc.year,month:doc.month,drive_modified_at:doc.modifiedAt,kind,detector_version:FS12_IDENTITY_VERSION,updated_at:new Date().toISOString()},{onConflict:"document_id"}));
+    delete attempts[job.key]; // A identificação definitiva está no banco, não na fila temporária.
+    get(await db.rpc("gav_fs12_worker_finish",{p_token:lease,p_pa:pa,p_attempts:attempts,p_continue:true,p_status:"OK"}));
+    lease=null;return reply({ok:true,state:"IDENTIFIED",kind,period:job.m.key});
+   }catch(err){
+    attempts[job.key]={sig:job.sig,at:new Date().toISOString(),state:"RETRY"};
+    get(await db.rpc("gav_fs12_worker_finish",{p_token:lease,p_pa:pa,p_attempts:attempts,p_continue:true,p_status:"ERROR"}));
+    lease=null;return reply({ok:false,state:"IDENTITY_RETRY"});
+   }
+  }
   const read=await readFs12Row({m:job.m,groups:[job.group],targetCompany:companyId,readPages:(id:string,type:string,c:string)=>readPages(id,type,c,access),isDriveFailure:(e:any)=>/Drive|Google|token|401|403|409/.test(e?.message||"")});
   if(get(await db.rpc("gav_fs12_worker_valid_lease",{p_token:lease}))!==true)throw Error("Lease expirado");
   const saved=await fs12("saveExtractionBatch",{companyId,pa,leaseToken:lease,rows:[read]},req.headers);

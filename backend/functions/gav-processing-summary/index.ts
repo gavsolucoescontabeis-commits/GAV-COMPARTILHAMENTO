@@ -285,20 +285,35 @@ Deno.serve(async(req:Request)=>{
    if(results.length<500)break;
    if(page===29)fail("Muitos documentos para esta competência. Faça a conferência em partes.",409);
   }
+  const identityByDocument=new Map<string,any>();
+  for(let page=0;page<20;page++){
+   const entries=check(await database.from("gav_fs12_pdf_identity").select("document_id,company_id,drive_modified_at,kind,year,month")
+    .in("company_id",selected).eq("year",year).eq("month",month).eq("detector_version",1).order("document_id").range(page*500,page*500+499));
+   for(const entry of entries)identityByDocument.set(entry.document_id,entry);
+   if(entries.length<500)break;
+  }
+  const cachedKind=(d:any)=>{
+   const entry=identityByDocument.get(d.id);
+   return entry&&entry.company_id===d.company_id&&entry.year===d.year&&entry.month===d.month&&Date.parse(entry.drive_modified_at)===Date.parse(d.drive_modified_at)?entry.kind:null;
+  };
+  const cachedPayroll=(kind:string)=>kind==="report"||kind==="annual13Report"?"payrollReport":kind==="receipt"||kind==="annual13Receipt"?"payrollReceipt":null;
+  const cachedFiscal=(kind:string)=>kind==="darf"||kind==="annual13Darf"?"darf":kind==="fgts"?"fgts":kind==="dctfReceipt"||kind==="annual13FiscalReceipt"?"dctf":null;
   const evidenceByCompany=new Map<string,any>();
   for(const d of found){
-   const kind=evidence(d,year,month);
+   const identified=cachedKind(d);
+   const typeForPeriod=identified&&((month===13)===String(identified).startsWith("annual13"))?identified:null;
+   const kind=cachedFiscal(typeForPeriod)||evidence(d,year,month);
    const installment=installmentEvidence(d,year,month);
-   const payroll=payrollArtifactEvidence(d,year,month);
+   const payroll=cachedPayroll(typeForPeriod)||payrollArtifactEvidence(d,year,month);
    if(!kind&&!installment&&!payroll)continue;
    if(!evidenceByCompany.has(d.company_id))evidenceByCompany.set(d.company_id,{darf:null,fgts:null,dctf:null,gps:null,parcelamento:null,payrollReceipt:null,payrollReport:null});
    const flags=evidenceByCompany.get(d.company_id);
-   if(kind&&!flags[kind])flags[kind]={id:d.id,name:d.file_name};
+   if(kind&&!flags[kind])flags[kind]={id:d.id,name:d.file_name,...(cachedFiscal(typeForPeriod)?{identifiedBy:"CONTEUDO"}:{})};
    if(installment&&!flags.parcelamento)flags.parcelamento={id:d.id,name:d.file_name};
-   if(payroll&&(!flags[payroll]||(month===13&&firstAnnual(processingName(flags[payroll].name))&&!firstAnnual(processingName(d.file_name)))))flags[payroll]={id:d.id,name:d.file_name};
+   if(payroll&&(!flags[payroll]||(month===13&&firstAnnual(processingName(flags[payroll].name))&&!firstAnnual(processingName(d.file_name)))))flags[payroll]={id:d.id,name:d.file_name,...(cachedPayroll(typeForPeriod)?{identifiedBy:"CONTEUDO"}:{})};
   }
   const lookup=new Map(companyRows.map((c:any)=>[c.id,c]));
-  const unresolved=found.filter(d=>contentCandidate(d,year,month)&&!evidence(d,year,month)&&!payrollArtifactEvidence(d,year,month)&&!installmentEvidence(d,year,month));
+  const unresolved=found.filter(d=>!cachedKind(d)&&contentCandidate(d,year,month)&&!evidence(d,year,month)&&!payrollArtifactEvidence(d,year,month)&&!installmentEvidence(d,year,month));
   let access="",reads=0,contentChecked=0;
   const deadline=Date.now()+14000;
   for(const d of unresolved){

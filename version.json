@@ -1,5 +1,5 @@
 {
-  "version": "0.13.68",
+  "version": "0.13.69",
   "release": "2026-12-16",
-  "notes": "FS12: DARF com totais separados, composição sem CPP/RAT quando não constam na guia, releitura automática das pendências previdenciárias."
+  "notes": "FS12: identificação de PDFs pelo conteúdo, competência e empresa; cache permanente por versão do arquivo no servidor, com reaproveitamento no processamento."
 }

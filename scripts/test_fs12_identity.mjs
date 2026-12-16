@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {identifyFs12Pdf} from '../fs12-extract.js';
+const expected={year:2026,month:4,cnpj:'12345678000190',legalName:'EMPRESA EXEMPLO LTDA'};
+const payroll=[{lines:['EMPRESA EXEMPLO LTDA Abril/2026 FOLHA Página 0001','IMAGEM DA FOLHA DE PAGAMENTO','BASE DE CALCULO INSS EMPR 1.000,00','TOTAL DE VENCIMENTOS 1.000,00','BASE DE CALCULO FGTS 1.000,00']}];
+assert.equal(identifyFs12Pdf(payroll,expected),'report');
+assert.equal(identifyFs12Pdf(payroll,{...expected,month:5}),'none');
+assert.equal(identifyFs12Pdf(payroll,{...expected,legalName:'OUTRA EMPRESA LTDA'}),'none');
+assert.equal(identifyFs12Pdf([{lines:['EMPRESA EXEMPLO LTDA Abril/2026','RELATÓRIO DE SITUAÇÃO FISCAL','TOTAL 1.000,00']}],expected),'none');
+assert.equal(identifyFs12Pdf([{lines:['CNPJ 12.345.678/0001-90','RECIBO DE PAGAMENTO DE SALÁRIO Mês de Referência Abr/2026','TOTAIS: 1.000,00 50,00']}],expected),'receipt');
+assert.equal(identifyFs12Pdf([{lines:['CPF/CNPJ do Empregador 12.345.678','Tag 12345678 04/2026 MENSAL','GFD - Guia do FGTS Digital','Total FGTS: 80,00']}],expected),'fgts');
+assert.equal(identifyFs12Pdf([{lines:['CNPJ 12.345.678/0001-90','Declaração completa - DCTFWeb','Período de apuração 04/2026']}],expected),'dctfComplete');
+assert.equal(identifyFs12Pdf([{lines:['EMPRESA EXEMPLO LTDA Abril/2026 FOLHA DE FERIAS','IMAGEM DA FOLHA DE PAGAMENTO','TOTAL DE VENCIMENTOS 1.000,00']}],expected),'none');
+console.log('FS12: classificação pelo conteúdo, competência e empresa, sem utilizar nome do arquivo — OK');

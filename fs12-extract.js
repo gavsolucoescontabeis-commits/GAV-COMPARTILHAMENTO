@@ -474,3 +474,56 @@ export function parseRecibos13(pages,year){
  if(!seen.size)return {status:"NO_TOTAL",totals:{},reason:"Recibos da segunda parcela não encontrados."};
  return {status:"OK",totals:{decimo13BrutoCents:[...seen.values()].reduce((a,b)=>a+b,0)},reason:"13º bruto dos recibos únicos da segunda parcela; cobertura restrita ao arquivo, confira se contém todos os empregados."};
 }
+
+// Identificação factual pelos cabeçalhos internos, nunca pelo nome do arquivo.
+// Retorna somente o tipo; não persiste texto, salários nem dados pessoais.
+export const FS12_IDENTITY_VERSION=1;
+export function identifyFs12Pdf(pages,expected={}){
+ const text=(pages||[]).map(p=>normalize((p.lines||[]).join(" ")));
+ if(!text.length)return "none";
+ const head=text[0].slice(0,2400),all=text.join(" ");
+ const plain=s=>normalize(s).replace(/[^A-Z0-9]+/g," ").trim();
+ const canon=plain(head),body=plain(all),year=Number(expected.year),month=Number(expected.month);
+ if(!Number.isInteger(year)||month<1||month>13)return "none";
+ const cnpj=String(expected.cnpj||"").replace(/\D/g,""),legal=plain(expected.legalName||"");
+ // Alguns relatórios de folha só contêm a razão social; algumas GFDs só
+ // contêm a raiz do CNPJ. Exige uma identificação interna correspondente.
+ const cpfCnpj=cnpj.length===14&&new RegExp(cnpj.split("").join("[ .\\/-]*")).test(head);
+ const rootCnpj=cnpj.length===14&&new RegExp("\\b"+cnpj.slice(0,8).split("").join("[ .\\/-]*")+"\\b").test(head);
+ const company=cpfCnpj||(legal.length>=6&&(" "+canon+" ").includes(" "+legal+" "));
+ if(!company&&!rootCnpj)return "none";
+ const names=["","JANEIRO","FEVEREIRO","MARCO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
+ const period=month<13&&new RegExp("\\b(?:0?"+month+"|"+names[month]+"|"+names[month].slice(0,3)+")\\s*[/ -]\\s*"+year+"\\b").test(head);
+ const annual=/\b(?:13\s*(?:[º°O.]\s*)?(?:SAL|SALARIO)|DECIMO TERCEIRO)\b/.test(head)&&new RegExp("\\b"+year+"\\b").test(head);
+ const second=/\b(?:2\s*[ªAO.]?\s*(?:PARC(?:ELA)?|P)|SEGUNDA PARCELA)\b/.test(head);
+ const annualSlot=month>=11;
+ const annualAllowed=annualSlot&&annual;
+ const payroll=/\bIMAGEM DA FOLHA DE PAGAMENTO\b|\bRELATORIO (?:ANALITICO |SINTETICO )?(?:DA |DE )?FOLHA DE PAGAMENTO\b/.test(canon);
+ if(payroll&&company){
+  const found=annualAllowed&&second?parseFolha13(pages,year):parseFolha(pages);
+  if(found.status!=="OK")return "none";
+  if(annualAllowed&&second)return "annual13Report";
+  // Outros cálculos (férias, adiantamento, rescisão e 13º) não são folha mensal.
+  if(month<=12&&period&&!annual&&!/\b(?:FOLHA DE FERIAS|FOLHA DE RESCISAO|ADIANTAMENTO SALARIAL|PRIMEIRA PARCELA)\b/.test(canon))return "report";
+  return "none";
+ }
+ if(/\bRECIBO DE PAGAMENTO DE SALARIO\b/.test(canon)&&company){
+  if(annualAllowed&&second&&/\bTOTAIS\b/.test(body))return "annual13Receipt";
+  if(month<=12&&period&&!annual&&/\bTOTAIS\b/.test(body))return "receipt";
+ }
+ if(/\b(?:GFD GUIA DO FGTS DIGITAL|GUIA DO FGTS DIGITAL)\b/.test(canon)&&month<=12&&period&&parseFgts(pages).status==="OK")return "fgts";
+ if(/\bFGTS DIGITAL\b/.test(canon)&&month<=12&&period&&/\bTIPO DE VALOR\b/.test(body))return "fgtsDetail";
+ if(/\bDOCUMENTO DE ARRECADACAO DE RECEITAS FEDERAIS\b/.test(canon)&&/\b(?:1082|1099|1138|1646)\b/.test(body)){
+  if(annualSlot&&parseCppDarf(pages,{year,month:13}).status==="OK")return "annual13Darf";
+  if(month<=12&&parseCppDarf(pages,{year,month}).status==="OK")return "darf";
+ }
+ if(/\bDCTF\s*WEB\b|\bDCTFWEB\b/.test(canon)&&company){
+  const annualPA=annualSlot&&new RegExp("\\bPERIODO (?:DE )?APURACAO "+year+"\\b").test(canon);
+  if(!period&&!annualPA)return "none";
+  const prefix=annualPA?"annual13":"";
+  if(/\bDECLARACAO COMPLETA\b/.test(canon))return prefix?prefix+"DctfComplete":"dctfComplete";
+  if(/\bRESUMO DE DEBITOS\b/.test(canon))return prefix?prefix+"DctfSummary":"dctfSummary";
+  if(/\bRECIBO DE ENTREGA\b/.test(canon))return prefix?prefix+"FiscalReceipt":"dctfReceipt";
+ }
+ return "none";
+}

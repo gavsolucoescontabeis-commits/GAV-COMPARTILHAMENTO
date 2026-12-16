@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.68";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.69";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -43,8 +43,9 @@ export function fs12PendingReasons(m,fields){
  const add=(key,label,status,reason,docs,action)=>{
   if(issues.has(key))return;
   const files=[...new Set((docs||[]).map(x=>x.name).filter(Boolean))].slice(0,4);
-  const state=status==="NO_FILE"?(files.length?"Arquivo localizado, ainda não extraído":"Documento não localizado"):status==="ERROR"?"Falha na leitura":status==="NO_TOTAL"?"Valor não identificado":status==="PARTIAL"?"Leitura incompleta":status==="UNVERIFIED"?"Composição não confirmada":status==="OK"||status==="VERIFIED"?"Campo não identificado":"Aguardando leitura";
-  issues.set(key,{key,label,state,reason:String(reason||""),files,action});
+  const waitingForIdentity=!files.length&&(d.unidentified||[]).length>0;
+  const state=waitingForIdentity?"PDFs aguardando identificação pelo conteúdo":status==="NO_FILE"?(files.length?"Arquivo localizado, ainda não extraído":"Documento não localizado"):status==="ERROR"?"Falha na leitura":status==="NO_TOTAL"?"Valor não identificado":status==="PARTIAL"?"Leitura incompleta":status==="UNVERIFIED"?"Composição não confirmada":status==="OK"||status==="VERIFIED"?"Campo não identificado":"Aguardando leitura";
+  issues.set(key,{key,label,state,reason:waitingForIdentity?"O servidor está identificando os PDFs ainda não classificados.":String(reason||""),files,action:waitingForIdentity?"A identificação automática não depende do nome do arquivo.":action});
  };
  const salary=(field,label)=>{if(!valid(ex.report_totals?.[field]))add(field,label,ex.report_status,ex.report_reason,[...(d.report||[]),...(d.receipt||[])],"Conferir o relatório mensal da folha ou os recibos salariais.");};
  const annualSalary=()=>{if(dec&&m.annualNoMovement!==true&&!(ex.decimo13_status==="OK"&&valid(ex.decimo13_totals?.decimo13BrutoCents)))add("annualSalary","13º integral",ex.decimo13_status,ex.decimo13_reason,[...(d.annual13Report||[]),...(d.annual13Receipt||[])],"Conferir o relatório ou recibos da segunda parcela do 13º. Se estiver faltando, incluir no Drive.");};
@@ -132,8 +133,8 @@ export function buildFs12PrintDocument({company={},office="",pa="",period="",for
 
 export function fs12GroupStale(m,type,admin=false){
  const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
- const isComplete=d=>/DECLARACAO\s*COMPLETA/.test(className(d.name));
- const isSummary=d=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
+ const isComplete=d=>/DctfComplete|^dctfComplete$/.test(d.contentKind||"")||/DECLARACAO\s*COMPLETA/.test(className(d.name));
+ const isSummary=d=>/DctfSummary|^dctfSummary$/.test(d.contentKind||"")||/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
   if(m.noMovement===true||(m.annualNoMovement===true&&["annual","cpp13"].includes(type)))return false;
   const ex=m.extraction,d=m.documents||{};
   if(!ex)return true;
@@ -183,8 +184,8 @@ export function fs12GroupStale(m,type,admin=false){
 // Shared extractor: browser and server use identical document rules.
 export async function readFs12Row({m,groups,readPages,targetCompany,isDriveFailure}){
  const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
- const isComplete=d=>/DECLARACAO\s*COMPLETA/.test(className(d.name));
- const isSummary=d=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
+ const isComplete=d=>/DctfComplete|^dctfComplete$/.test(d.contentKind||"")||/DECLARACAO\s*COMPLETA/.test(className(d.name));
+ const isSummary=d=>/DctfSummary|^dctfSummary$/.test(d.contentKind||"")||/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
  const shouldRead=type=>groups.includes(type);
     const current=m.extraction||{};
     const row={year:m.year,month:m.month,expectedUpdatedAt:current.updated_at??null,processedGroups:groups,
@@ -375,8 +376,8 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
  const csvNumber=v=>v===null||v===undefined?"":(Number(v)/100).toFixed(2).replace(".",",");
  const comp=m=>LABELS[m.month-1]+"/"+m.year;
  const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
- const isComplete=d=>/DECLARACAO\s*COMPLETA/.test(className(d.name));
- const isSummary=d=>/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
+ const isComplete=d=>/DctfComplete|^dctfComplete$/.test(d.contentKind||"")||/DECLARACAO\s*COMPLETA/.test(className(d.name));
+ const isSummary=d=>/DctfSummary|^dctfSummary$/.test(d.contentKind||"")||/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
  const currentPa=()=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit"}).formatToParts(now());return parts.find(p=>p.type==="year").value+"-"+parts.find(p=>p.type==="month").value;};
  const shiftPa=(value,offset)=>{const [y,m]=value.split("-").map(Number);const date=new Date(Date.UTC(y,m-1+offset,1));return date.toISOString().slice(0,7);};
  const periodLabel=value=>{const [y,m]=value.split("-").map(Number),start=shiftPa(value,-12),end=shiftPa(value,-1),fmt=v=>v.slice(5)+"/"+v.slice(0,4);return LABELS[m-1]+"/"+y+" ("+fmt(start)+"–"+fmt(end)+")";};
