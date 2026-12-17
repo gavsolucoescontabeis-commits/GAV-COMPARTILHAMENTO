@@ -548,7 +548,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      calculated.status==="error"?calculated.error:"Total da fórmula configurada";
     const partial=(field,total,...known)=>total!==null?money(total):known.some(Number.isSafeInteger)?money(known.filter(Number.isSafeInteger).reduce((a,b)=>a+b,0))+'<small class="fs12-pending-inline" title="'+esc(partialLabel(field)||"composição incompleta")+'">Parcial</small>':"—";
     const ex=m.extraction||{};
-    html+='<tr><td><strong>'+comp(m)+'</strong>'+(preview()?'':'<button class="btn btn-line btn-small" type="button" data-fs-month="'+m.year+'-'+m.month+'" title="Reprocessar os documentos desta competência" style="display:block;margin-top:5px;padding:3px 7px">Atualizar</button>')+(m.inFactorR===false?'<small class="fs12-no-movement" title="Mês adicional de consulta, excluído da soma do Fator R">Consulta</small>':'')+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':m.annualNoMovement===true?'<small class="fs12-no-movement" title="Sem movimento apenas no 13º; folha mensal preservada">13º sem mov.</small>':'')+'</td>'+
+    html+='<tr><td><strong>'+comp(m)+'</strong>'+(m.inFactorR===false?'<small class="fs12-no-movement" title="Mês adicional de consulta, excluído da soma do Fator R">Consulta</small>':'')+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':m.annualNoMovement===true?'<small class="fs12-no-movement" title="Sem movimento apenas no 13º; folha mensal preservada">13º sem mov.</small>':'')+'</td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
      '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
@@ -615,18 +615,6 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    else selected.delete(chk.dataset.fsPart);
    formulaDraft=FORMULA_FIELDS.filter(f=>selected.has(f.key)).map(f=>f.key).join(" + ");
    formulaError="";refresh();
-  }));
-  root.querySelectorAll("[data-fs-month]").forEach(btn=>btn.addEventListener("click",async()=>{
-   if(loading||progress||preview()||!detail)return;
-   const [year,month]=btn.dataset.fsMonth.split("-").map(Number);
-   const key=year+"-"+String(month).padStart(2,"0");
-   const selectedMonth=detail.months.find(m=>m.year===year&&m.month===month);
-   if(!selectedMonth)return;
-   const groups=["report","fgts","cpp","annual","cpp13"].filter(type=>
-    (type!=="annual"&&type!=="cpp13"||month===12)&&fs12GroupHasDocs(selectedMonth,type));
-   if(!groups.length){toast("Nenhum documento indexado para esta competência.");return;}
-   const token=++jobToken;
-   await extractMissing(token,false,new Map([[key,groups]]));
   }));
   root.querySelectorAll("[data-fs]").forEach(btn=>btn.addEventListener("click",()=>{
    const action=btn.dataset.fs;
