@@ -625,7 +625,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(context().admin!==true||preview()||loading||!detail)return;
    const [year,month]=btn.dataset.fsEdit.split("-").map(Number);
    const m=detail.months.find(x=>x.year===year&&x.month===month);if(!m)return;
-   const fields={v:"Vencimentos",v13:"13º",bfg:"Base FGTS",binss:"Base INSS",fgtsGuide:"FGTS guia",fgtsMensal:"FGTS mensal",fgts13:"FGTS 13º",cppEmployer:"CPP Empresa",cppRat:"RAT",cpp13:"CPP 13º"};
+   const fields={v:"Vencimentos — total de proventos da folha",v13:"13º — total bruto da folha anual",bfg:"Base FGTS — relatório da folha",binss:"Base INSS — relatório da folha",fgtsGuide:"FGTS guia — total da guia FGTS Digital",fgtsMensal:"FGTS mensal — parcela mensal da guia",fgts13:"FGTS 13º — parcela do décimo terceiro",cppEmployer:"CPP Empresa — DCTFWeb: códigos 1138-01 + 1138-04 (e demais subcódigos 1138 pertinentes)",cppRat:"RAT/GILRAT — DCTFWeb: código 1646-01",cpp13:"CPP 13º — DCTFWeb anual: 1138 (CPP) + 1646 (RAT), conforme demonstrativo"};
    const field=window.prompt("Campo para editar em "+month+"/"+year+":\\n"+Object.entries(fields).map(([k,v])=>k+" = "+v).join("\\n"),"cppEmployer");
    if(field===null)return;
    const key=field.trim();if(!Object.hasOwn(fields,key)){toast("Campo inválido.");return;}
