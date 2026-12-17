@@ -1,5 +1,5 @@
 {
- "version": "0.13.75",
+ "version": "0.13.76",
  "release": "2026-12-17",
  "notes": "FS12: leitura do Total Geral da Empresa do GAV Folha, incluindo pró-labore e bases distintas; OCR no navegador para PDF sem camada textual, com reconciliação e indicação da causa real."
 }
