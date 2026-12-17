@@ -95,7 +95,7 @@ for(const removed of ["INSS (base dos recibos)","FGTS calculado",
 assert.equal((november.match(/<td\b/g)||[]).length,12,"Novembro alinhado aos cabeçalhos");
 assert.equal((december.match(/<td\b/g)||[]).length,12,"Dezembro alinhado aos cabeçalhos");
 const total=table.match(/<tr class="fs12-total">[\s\S]*?<\/tr>/)?.[0];
-assert.equal((total?.match(/<td\b/g)||[]).length,14,"Total alinhado aos cabeçalhos");
+assert.equal((total?.match(/<td\b/g)||[]).length,12,"Total alinhado aos cabeçalhos");
 assert.ok(november.includes("1.290,00"),"PGDAS padrão: 1000 + 80 FGTS + 210 CPP");
 assert.ok(december.includes("1.592,50"),"PGDAS padrão dezembro inclui 13º e CPP do 13º");
 assert.ok(total.includes("15.782,50"),"PGDAS dos 12 meses segue a fórmula");
