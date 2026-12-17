@@ -467,7 +467,7 @@ export function parseCppDctf(pages,expected={}){
  if(!Number.isInteger(y)||!Number.isInteger(m)||m<1||m>13)return fail("Competência inválida.");
  const comp=m===13?new RegExp("\\bPERIODO DE APURACAO\\s+"+y+"\\b"):new RegExp("\\bPERIODO DE APURACAO\\s+0?"+m+"\\s*/\\s*"+y+"\\b");
  if(!comp.test(full))return fail("DCTFWeb de outra competência.");
- const codes={1138:[],1646:[]};
+ const codes={1138:new Map(),1646:new Map()};
  const rowPeriod=m===13?new RegExp("\\b"+y+"\\b"):new RegExp("\\b0?"+m+"\\s*/\\s*"+y+"\\b");
  for(let i=0;i<lines.length;i++){
   const hit=lines[i].match(/^(1138|1646)\s*-\s*(\d{2})\b/);
@@ -480,10 +480,11 @@ export function parseCppDctf(pages,expected={}){
   if(!found)continue;
   const vals=amounts(line.slice(found.index+found[0].length));
   if(vals.length!==3||vals[0]!==vals[1]+vals[2])return fail("Débito original, créditos e saldo não reconciliados.");
-  codes[hit[1]].push(vals[0]);
+  if(codes[hit[1]].has(hit[2]))return fail("Mesmo subcodigo CPP/RAT repetido; revisar composicao.");
+  codes[hit[1]].set(hit[2],vals[0]);
  }
- if(codes[1138].length>1||codes[1646].length>1)return fail("Mais de uma linha de CPP/RAT; revisar composição.");
- const a=codes[1138][0]??null,r=codes[1646][0]??null;
+ const sum=code=>codes[code].size?[...codes[code].values()].reduce((a,b)=>a+b,0):null;
+ const a=sum(1138),r=sum(1646);
  return {status:a!==null&&r!==null?"OK":a!==null||r!==null?"PARTIAL":"NO_TOTAL",totals:{cppEmpresaCents:a,cppRatCents:r,cppTotalCents:a!==null&&r!==null?a+r:null},reason:"DCTFWeb: débito original 1138 e 1646, antes de créditos/compensações; não comprova pagamento. Código ausente não presumido zero."};
 }
 
