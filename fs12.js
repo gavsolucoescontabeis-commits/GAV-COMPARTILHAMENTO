@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.71";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.72";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
