@@ -171,7 +171,7 @@ async function pdfIdentities(companyId:string,years:number[]){
  const result=new Map<string,any>();
  for(let page=0;page<20;page++){
   const batch=checked(await db.from("gav_fs12_pdf_identity").select("document_id,drive_modified_at,kind,detector_version,year,month")
-   .eq("company_id",companyId).in("year",years).eq("detector_version",1).order("document_id").range(page*500,page*500+499));
+   .eq("company_id",companyId).in("year",years).or("detector_version.eq.2,and(detector_version.eq.1,kind.neq.none)").order("document_id").range(page*500,page*500+499));
   for(const entry of batch)result.set(entry.document_id,entry);
   if(batch.length<500)break;
  }

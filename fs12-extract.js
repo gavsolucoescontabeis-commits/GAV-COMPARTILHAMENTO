@@ -15,8 +15,105 @@ function afterLabel(line,label){
  const next=text.slice(at).replace(label,"");
  return amounts(next)[0]??null;
 }
+// Relatório analítico do GAV Folha: os cartões são lidos na ordem interna
+// do PDF e também na ordem visual (PDF impresso/OCR). Nunca soma lotações.
+function gavReportHeader(pages){
+ const first=normalize((pages?.[0]?.lines||[]).join(" "));
+ return /\bSISTEMA DE FOLHA DE PAGAMENTO\b/.test(first)&&
+  (/\bRELATORIO ANALITICO DA FOLHA\b/.test(first)||/\bVISAO GERAL DA COMPETENCIA\b/.test(first)||/\bCNPJ\b/.test(first));
+}
+function gavPayroll(pages,expected={}){
+ if(!gavReportHeader(pages))return null;
+ const fail=reason=>({status:"NO_TOTAL",totals:{},reason});
+ const first=normalize((pages[0].lines||[]).join(" "));
+ const company=String(expected.cnpj||"").replace(/\D/g,"");
+ if(company.length===14&&!new RegExp(company.split("").join("[ .\\/-]*")).test(first))
+  return fail("CNPJ do relatório GAV Folha não confere com a empresa selecionada.");
+ if(expected.year&&expected.month&&!new RegExp("\\b0?"+Number(expected.month)+"\\s*/\\s*"+Number(expected.year)+"\\b").test(first))return fail("Competência do relatório GAV Folha não confere.");
+ const streams=(pages||[]).flatMap(p=>(p.stream?.length?p.stream:p.lines||[]).map(normalize));
+ const rows=(pages||[]).flatMap(p=>(p.lines||[]).map(normalize));
+ const finalIndex=streams.findLastIndex(x=>/\bTOTAL GERAL DA EMPRESA\b/.test(x));
+ const visualIndex=rows.findLastIndex(x=>/\bTOTAL GERAL DA EMPRESA\b/.test(x));
+ if(finalIndex<0&&visualIndex<0)return fail("Relatório GAV Folha localizado, mas falta o Total Geral da Empresa.");
+ const trimScope=(xs,i)=>i<0?[]:xs.slice(i+1).filter(Boolean);
+ const limit=xs=>{const i=xs.findIndex(x=>/^(?:CONSOLIDADO DE RUBRICAS|FGTS (?:—|-|DE NOVEMBRO|RECOLHIMENTO)|DOCUMENTO DE CONFERENCIA)/.test(x));return i>=0?xs.slice(0,i):xs;};
+ const scope=limit(trimScope(streams,finalIndex)),visual=limit(trimScope(rows,visualIndex));
+ // PDF digital: ordem interna dos cartões, cada rótulo seguido do próprio valor.
+ const value=(xs,re)=>{for(let i=0;i<xs.length;i++){if(!re.test(xs[i]))continue;
+  const tail=xs[i].replace(re,""); if(amounts(tail).length===1)return amounts(tail)[0];
+  if(amounts(tail).length>1)continue;
+  for(let j=i+1;j<Math.min(xs.length,i+4);j++){const l=xs[j];
+   if(/^R\$\s*[\d.,]+$/.test(l))return amounts(l)[0]??null;
+   if(l==="R$"&&/^\d[\d.,]*,\d{2}$/.test(xs[j+1]||""))return centsBR(xs[j+1]);
+   if(!/^(?:PATRONAL|MENSAL\)|RESCISOES\)|FOLHA SALARIAL\)|EMPRESA|— DCTFWEB)$/.test(l))break;
+  }
+ }return null;};
+ let data={
+  vencimentosCents:value(scope,/^PROVENTOS\b/),
+  liquidoCents:value(scope,/^LIQUIDO\b/),
+  baseFgtsCents:value(scope,/^BASE FGTS(?:\s*\(FOLHA SALARIAL\))?\b/),
+  baseInssFuncCents:value(scope,/^BASE INSS(?:\s*\(MENSAL \+ 13[ºO]?)?\b/),
+  fgtsCalculadoCents:value(scope,/^(?:FGTS DO MES|FGTS A RECOLHER)\b/),
+  baseInssEmpCents:value(scope,/^BASE PREVIDENCIARIA(?:\s+PATRONAL)?\b/)
+ };
+ let discounts=value(scope,/^DESCONTOS\b/);
+ // Grade visual: valores em uma linha, sob rótulos em outra. Exige o
+ // cabeçalho completo e a prova aritmética do bruto, descontos e líquido.
+ function valueRow(xs,i,count){for(let j=i+1;j<Math.min(xs.length,i+4);j++){
+  const a=amounts(xs[j]); if(a.length===count)return a;
+  if(a.length&&j===i+1)return null;
+ }return null;}
+ if(data.vencimentosCents===null){
+  const i=visual.findIndex(x=>/\bPROVENTOS\b.*\bDESCONTOS\b.*\bLIQUIDO\b.*\bINSS RETIDO\b/.test(x));
+  const a=i>=0?valueRow(visual,i,4):null;
+  if(a){data.vencimentosCents=a[0];discounts=a[1];data.liquidoCents=a[2];}
+ }
+ if(data.baseFgtsCents===null||data.baseInssFuncCents===null){
+  const i=visual.findIndex(x=>/\bIRRF RETIDO\b.*\bFGTS\b.*\bBASE INSS\b.*\bBASE IRRF\b.*\bBASE FGTS\b/.test(x));
+  const a=i>=0?valueRow(visual,i,5):null;
+  if(a){data.fgtsCalculadoCents=a[1];data.baseInssFuncCents=a[2];data.baseFgtsCents=a[4];}
+ }
+ if(data.baseInssEmpCents===null){
+  const i=visual.findIndex(x=>/^BASE PREVIDENCIARIA\b.*\bCPP\b/.test(x));
+  // No leiaute impresso a base patronal pode quebrar em uma linha exclusiva.
+  if(i>=0){for(let j=i+1;j<Math.min(visual.length,i+4);j++){
+   if(/^R\$\s*[\d.,]+$/.test(visual[j])){data.baseInssEmpCents=amounts(visual[j])[0];break;}
+  }}
+  // Versão anterior do GAV: memória de cálculo anterior ao resumo final,
+  // com base patronal integral explicitamente separada em mensal/13º.
+  const memory=rows.find(x=>/^BASE PATRONAL INTEGRAL\b/.test(x));
+  const a=amounts(memory||"");
+  if(data.baseInssEmpCents===null&&a.length===2)data.baseInssEmpCents=a[0]+a[1];
+ }
+ if(![data.vencimentosCents,discounts,data.liquidoCents].every(Number.isSafeInteger)||
+    data.vencimentosCents-discounts!==data.liquidoCents)
+  return fail("Resumo geral do GAV Folha localizado, mas proventos, descontos e líquido não reconciliam.");
+ // Se o cartão representa a guia completa, não comparar seu total com
+ // FGTS mensal puro: o relatório novo discrimina o mensal separadamente.
+ if(scope.some(x=>/^FGTS A RECOLHER\b/.test(x))||visual.some(x=>/FGTS A RECOLHER/.test(x))){
+  data.fgtsCalculadoCents=value(streams.slice(finalIndex+1),/^TOTAL FGTS MENSAL\b/);
+ }
+ const ocr=pages.some(p=>p.ocr);
+ if(ocr){
+  const overviewIndex=rows.findIndex(x=>/\bVISAO GERAL DA COMPETENCIA\b/.test(x));
+  const grossIndex=rows.findIndex((x,i)=>i>overviewIndex&&/\bPROVENTOS\b.*\bDESCONTOS\b.*\bLIQUIDO\b.*\bINSS RETIDO\b/.test(x));
+  const baseIndex=rows.findIndex((x,i)=>i>grossIndex&&/\bIRRF RETIDO\b.*\bFGTS\b.*\bBASE INSS\b.*\bBASE IRRF\b.*\bBASE FGTS\b/.test(x));
+  const a=overviewIndex>=0&&grossIndex>=0?valueRow(rows,grossIndex,4):null;
+  const b=baseIndex>=0?valueRow(rows,baseIndex,5):null;
+  if(!a||!b||a[0]!==data.vencimentosCents||a[1]!==discounts||a[2]!==data.liquidoCents||b[2]!==data.baseInssFuncCents||b[4]!==data.baseFgtsCents)
+   return fail("OCR: a visão geral e o resumo final não reconciliam; não gravados valores incertos.");
+ }
+ if(ocr&&![data.baseFgtsCents,data.baseInssEmpCents,data.baseInssFuncCents].every(Number.isSafeInteger))
+  return fail("Reconhecimento visual do resumo GAV Folha incompleto; confira as bases no PDF.");
+ return {status:"OK",totals:data,reason:ocr?"Total Geral da Empresa — GAV Folha, reconhecimento visual reconciliado.":"Total Geral da Empresa — GAV Folha, proventos reconciliados."};
+}
+
 /** Linhas do resumo final: valores por centro de custo nas páginas anteriores não entram duas vezes. */
-export function parseFolha(pages){
+export function parseFolha(pages,expected={}){
+ const gav=gavPayroll(pages,expected);
+ if(gav)return gav;
+ if((pages||[]).some(p=>p.ocr))return {status:"NO_TOTAL",totals:{},reason:"OCR: leiaute sem resumo verificável; valores não gravados."};
+ if(!(pages||[]).some(p=>(p.lines||[]).some(x=>String(x||"").trim())))return {status:"NO_TOTAL",totals:{},reason:"PDF sem camada de texto pesquisável; exige reconhecimento visual (OCR)."};
  const flat=(pages||[]).flatMap(p=>(p.lines||[]).map(text=>({page:p.page,text:String(text||""),norm:normalize(text)})));
  const anchors=flat.map((x,i)=>({i,x})).filter(({x})=>/\bTOTAL DE VENCIMENTOS\b/.test(x.norm)&&
   !/\bSALARIO LIQUIDO A RECEBER\b/.test(x.norm)&&!/\.{3,}/.test(x.norm)&&
@@ -477,7 +574,7 @@ export function parseRecibos13(pages,year){
 
 // Identificação factual pelos cabeçalhos internos, nunca pelo nome do arquivo.
 // Retorna somente o tipo; não persiste texto, salários nem dados pessoais.
-export const FS12_IDENTITY_VERSION=1;
+export const FS12_IDENTITY_VERSION=2;
 export function identifyFs12Pdf(pages,expected={}){
  const text=(pages||[]).map(p=>normalize((p.lines||[]).join(" ")));
  if(!text.length)return "none";
@@ -498,9 +595,9 @@ export function identifyFs12Pdf(pages,expected={}){
  const second=/\b(?:2\s*[ªAO.]?\s*(?:PARC(?:ELA)?|P)|SEGUNDA PARCELA)\b/.test(head);
  const annualSlot=month>=11;
  const annualAllowed=annualSlot&&annual;
- const payroll=/\bIMAGEM DA FOLHA DE PAGAMENTO\b|\bRELATORIO (?:ANALITICO |SINTETICO )?(?:DA |DE )?FOLHA DE PAGAMENTO\b/.test(canon);
+ const payroll=gavReportHeader(pages)||/\bIMAGEM DA FOLHA DE PAGAMENTO\b|\bRELATORIO (?:ANALITICO |SINTETICO )?(?:DA |DE )?FOLHA DE PAGAMENTO\b/.test(canon);
  if(payroll&&company){
-  const found=annualAllowed&&second?parseFolha13(pages,year):parseFolha(pages);
+  const found=annualAllowed&&second?parseFolha13(pages,year):parseFolha(pages,{year,month});
   if(found.status!=="OK")return "none";
   if(annualAllowed&&second)return "annual13Report";
   // Outros cálculos (férias, adiantamento, rescisão e 13º) não são folha mensal.

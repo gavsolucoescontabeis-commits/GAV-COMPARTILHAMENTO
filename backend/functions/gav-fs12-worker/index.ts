@@ -23,7 +23,7 @@ const order=["report","fgts","cpp","annual","cpp13"];
 async function signature(m:any,group:string){
  const d=m.documents||{};
  // Reprocessar uma vez só as pendências da CPP com o leitor corrigido.
- const value=(group==="cpp"||group==="cpp13"?"v2-cpp|":"v1|")+(groupKeys[group]||[]).flatMap(k=>(d[k]||[]).map((x:any)=>k+":"+x.id+":"+String(x.modifiedAt||""))).sort().join("|");
+ const value=(group==="cpp"||group==="cpp13"?"v2-cpp|":group==="report"?"v2-report|":"v1|")+(groupKeys[group]||[]).flatMap(k=>(d[k]||[]).map((x:any)=>k+":"+x.id+":"+String(x.modifiedAt||""))).sort().join("|");
  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))).map(n=>n.toString(16).padStart(2,"0")).join("");
 }
 const currentPa=()=>{
@@ -67,7 +67,7 @@ async function readPages(documentId:string,type:string,companyId:string,access:s
    const page=await pdf.getPage(n),txt=await page.getTextContent();
    const viewport=["fgtsDetail","dctf","darf"].includes(type)?page.getViewport({scale:1}):null;
    const lines=groupPdfTextItems(txt.items,viewport);
-   const stream=type==="dctf"?txt.items.map((it:any)=>String(it.str||"")).filter(Boolean):null;
+   const stream=["dctf","report","identify"].includes(type)?txt.items.map((it:any)=>String(it.str||"")).filter(Boolean):null;
    const visual=type==="identify"?groupPdfTextItems(txt.items,page.getViewport({scale:1})):null;
    pages.push({page:n,lines,stream,visual});
   }
@@ -147,7 +147,7 @@ Deno.serve(async req=>{
     lease=null;return reply({ok:false,state:"IDENTITY_RETRY"});
    }
   }
-  const read=await readFs12Row({m:job.m,groups:[job.group],targetCompany:companyId,readPages:(id:string,type:string,c:string)=>readPages(id,type,c,access),isDriveFailure:(e:any)=>/Drive|Google|token|401|403|409/.test(e?.message||"")});
+  const read=await readFs12Row({m:job.m,groups:[job.group],targetCompany:companyId,expectedCompany:data.company,readPages:(id:string,type:string,c:string)=>readPages(id,type,c,access),isDriveFailure:(e:any)=>/Drive|Google|token|401|403|409/.test(e?.message||"")});
   if(get(await db.rpc("gav_fs12_worker_valid_lease",{p_token:lease}))!==true)throw Error("Lease expirado");
   const saved=await fs12("saveExtractionBatch",{companyId,pa,leaseToken:lease,rows:[read]},req.headers);
   const statusKey:Record<string,string>={report:"reportStatus",fgts:"fgtsStatus",cpp:"cppDarfStatus",annual:"decimo13Status",cpp13:"cpp13Status"};

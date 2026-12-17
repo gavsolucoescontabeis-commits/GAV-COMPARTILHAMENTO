@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {parseFolha,identifyFs12Pdf} from '../fs12-extract.js';
+const header=['GAV Soluções Contábeis','Sistema de Folha de Pagamento','Relatório Analítico da Folha','EMPRESA EXEMPLO LTDA CNPJ 12.345.678/0001-90','Competência 11/2026','Visão Geral da Competência'];
+const exp={year:2026,month:11,cnpj:'12345678000190'};
+const cards=['Empregados','1','Proventos','R$ 2.000,00','Descontos','R$ 200,00','Líquido','R$ 1.800,00','INSS Retido','R$ 200,00','IRRF Retido','R$ 0,00','FGTS a recolher (guia','mensal)','R$ 0,00','Base INSS','R$ 1.000,00','Base IRRF','R$ 1.800,00','Base FGTS (folha salarial)','R$ 0,00'];
+const totals=['Total Geral da Empresa',...cards,'Encargos Previdenciários','Base previdenciária','patronal','R$ 2.000,00','CPP (0%)','R$ 0,00','FGTS — Recolhimento Mensal','Total FGTS Mensal','R$ 0,00'];
+let pages=[{page:1,lines:header},{page:2,lines:totals,stream:totals}];
+let v=parseFolha(pages,exp);
+assert.equal(v.status,'OK');assert.equal(v.totals.vencimentosCents,200000);assert.equal(v.totals.baseFgtsCents,0);assert.equal(v.totals.baseInssEmpCents,200000);assert.equal(v.totals.baseInssFuncCents,100000);assert.equal(v.totals.fgtsCalculadoCents,0);
+assert.equal(identifyFs12Pdf(pages,exp),'report');assert.equal(parseFolha(pages,{...exp,month:10}).status,'NO_TOTAL');
+assert.equal(parseFolha([{lines:header},{lines:cards}]).status,'NO_TOTAL');
+const grid=['Empregados Proventos Descontos Líquido INSS Retido','10 R$ 10.000,00 R$ 1.000,00 R$ 9.000,00 R$ 600,00','IRRF Retido FGTS do Mês Base INSS Base IRRF Base FGTS','R$ 0,00 R$ 800,00 R$ 10.000,00 R$ 9.400,00 R$ 10.000,00'];
+pages=[{page:1,ocr:true,lines:[...header,...grid]},{page:9,ocr:true,lines:['Resumo da Lotação','Total Geral da Empresa',...grid,'Encargos Previdenciários','Base previdenciária CPP (20%) RAT / FAP RAT ajustado (3%) Terceiros (0%)','patronal R$ 2.000,00 3% 1 R$ 300,00 R$ 0,00','R$ 10.000,00','Consolidado de Rubricas']}];
+v=parseFolha(pages,exp);assert.equal(v.status,'OK');assert.equal(v.totals.vencimentosCents,1000000);assert.equal(v.totals.baseFgtsCents,1000000);assert.equal(v.totals.baseInssEmpCents,1000000);
+pages[1].lines[3]=pages[1].lines[3].replace('10.000,00','10.001,00');assert.equal(parseFolha(pages,exp).status,'NO_TOTAL');
+assert.match(parseFolha([{lines:[]}]).reason,/OCR/);
+console.log('GAV Folha: leiaute digital, OCR reconciliado, pró-labore, zero e competência — OK.');

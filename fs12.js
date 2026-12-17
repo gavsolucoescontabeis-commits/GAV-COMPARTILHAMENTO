@@ -1,4 +1,4 @@
-import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.69";
+import {parseFolha,parseFgts,parseRecibos,parseFgtsDetalhe,parseFolha13,parseCppDarf,parseCppDctf,parseCppDctfComplete,dctfIdentity,confirmCppAbsence,parseRecibos13,groupPdfTextItems} from "./fs12-extract.js?v=0.13.70";
 import {DEFAULT_FORMULA,FORMULA_FIELDS,formulaTerms,formulaWarnings,compileFormula,calculateFormula} from "./fs12-formula.js?v=0.13.48";
 
 /* FS12 - painel administrativo de EXTRAÇÃO AUTOMÁTICA de 12 competências.
@@ -182,7 +182,7 @@ export function fs12GroupStale(m,type,admin=false){
  }
 
 // Shared extractor: browser and server use identical document rules.
-export async function readFs12Row({m,groups,readPages,targetCompany,isDriveFailure}){
+export async function readFs12Row({m,groups,readPages,targetCompany,isDriveFailure,expectedCompany=null}){
  const className=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
  const isComplete=d=>/DctfComplete|^dctfComplete$/.test(d.contentKind||"")||/DECLARACAO\s*COMPLETA/.test(className(d.name));
  const isSummary=d=>/DctfSummary|^dctfSummary$/.test(d.contentKind||"")||/RESUMO\s*(?:DE\s*)?DEBITOS/.test(className(d.name));
@@ -223,7 +223,7 @@ export async function readFs12Row({m,groups,readPages,targetCompany,isDriveFailu
       let reportRead=null;
       try{
        if(report){
-        reportRead=parseFolha(await readPages(report.id,"report",targetCompany));
+        reportRead=parseFolha(await readPages(report.id,"report",targetCompany),{year:m.year,month:m.month,cnpj:expectedCompany?.cnpj});
        }
        if(reportRead?.status==="OK"){
         row.reportStatus="OK";row.reportTotals=reportRead.totals;
@@ -236,7 +236,7 @@ export async function readFs12Row({m,groups,readPages,targetCompany,isDriveFailu
         }
         const found=parseRecibos(files,{year:m.year,month:m.month});
         row.reportStatus=found.status;row.reportTotals=found.totals;
-        row.reportReason=found.reason+(report?" Resumo da folha não legível; usado fallback.":"");
+        row.reportReason=(reportRead?.reason?reportRead.reason+" ":"")+found.reason+(found.status==="OK"?" Valores obtidos dos recibos.":"");
         if(found.status==="OK"){
          row.reportSourceKind="RECEIPTS";
          row.reportDocumentId=found.sources[0];
@@ -382,7 +382,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
  const shiftPa=(value,offset)=>{const [y,m]=value.split("-").map(Number);const date=new Date(Date.UTC(y,m-1+offset,1));return date.toISOString().slice(0,7);};
  const periodLabel=value=>{const [y,m]=value.split("-").map(Number),start=shiftPa(value,-12),end=shiftPa(value,-1),fmt=v=>v.slice(5)+"/"+v.slice(0,4);return LABELS[m-1]+"/"+y+" ("+fmt(start)+"–"+fmt(end)+")";};
  let automaticPa=currentPa(),pa=automaticPa,officeId="",companyId="",overview=null,detail=null,loading=false,error="";
- let progress=null,jobToken=0,pdfLibraryPromise=null;
+ let progress=null,jobToken=0,pdfLibraryPromise=null,ocrLibraryPromise=null;
  let formulaText=DEFAULT_FORMULA,formulaDraft=DEFAULT_FORMULA,
   formulaOpen=false,formulaError="",formulaSaving=false;
  const offices=()=>context().offices||[];
@@ -694,6 +694,43 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   lib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   return lib;
  }
+ // OCR executado no próprio navegador: apenas o motor e o modelo de
+ // idioma são baixados. Nenhum PDF, imagem ou texto é enviado ao CDN.
+ async function ocrReport(pdf){
+  if(!ocrLibraryPromise)ocrLibraryPromise=new Promise((resolve,reject)=>{
+   if(window.Tesseract)return resolve(window.Tesseract);
+   const js=document.createElement("script");
+   js.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+   js.crossOrigin="anonymous";
+   js.onload=()=>window.Tesseract?resolve(window.Tesseract):reject(Error("Motor OCR indisponível."));
+   js.onerror=()=>reject(Error("Motor OCR indisponível."));
+   document.head.appendChild(js);
+  }).catch(e=>{ocrLibraryPromise=null;throw e;});
+  let worker;
+  try{
+   const lib=await ocrLibraryPromise;
+   worker=await lib.createWorker("por",1,{
+    workerPath:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
+    corePath:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",
+    logger:()=>{}
+   });
+   await worker.setParameters({tessedit_pageseg_mode:"6"});
+   const selected=[...new Set([1,Math.max(1,pdf.numPages-1),pdf.numPages])];
+   const output=[];
+   for(const n of selected){
+    const page=await pdf.getPage(n),base=page.getViewport({scale:1});
+    const viewport=page.getViewport({scale:Math.min(2.5,2200/Math.max(base.width,base.height))});
+    const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+    try{
+     await page.render({canvasContext:canvas.getContext("2d",{willReadFrequently:true}),viewport}).promise;
+     const result=await worker.recognize(canvas);
+     output.push({page:n,lines:String(result.data.text||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean),ocr:true});
+    }finally{canvas.width=0;canvas.height=0;}
+   }
+   return output;
+  }catch(e){throw Error("PDF sem texto pesquisável; reconhecimento visual não concluído neste navegador.");}
+  finally{if(worker)await worker.terminate().catch(()=>{});}
+ }
  async function readPages(documentId,type,scopeCompanyId){
   const blob=await invoke("gav-drive-pdf","read",{companyId:scopeCompanyId,documentId,mode:"inline"});
   const lib=await pdfLib();
@@ -716,9 +753,10 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     // O viewport transforma as coordenadas para a orientação VISUAL.
     const viewport=["fgtsDetail","dctf","darf"].includes(type)?page.getViewport({scale:1}):null;
     const lines=groupPdfTextItems(txt.items,viewport);
-    const stream=type==="dctf"?txt.items.map(item=>String(item.str||"")).filter(Boolean):null;
+    const stream=["dctf","report"].includes(type)?txt.items.map(item=>String(item.str||"")).filter(Boolean):null;
     pages.push({page:n,lines,stream});
    }
+   if(type==="report"&&!pages.some(p=>p.lines.some(x=>x.trim().length>5)))return await ocrReport(pdf);
    return pages;
   }finally{await pdf.destroy();}
  }
@@ -738,7 +776,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     if(token!==jobToken)return;
     progress.message="Lendo "+comp(m)+" · "+detail.company.legalName;
     refresh();
-    const row=await readFs12Row({m,groups,readPages,targetCompany,isDriveFailure});
+    const row=await readFs12Row({m,groups,readPages,targetCompany,isDriveFailure,expectedCompany:detail?.company});
     if(token!==jobToken||pa!==targetPa||companyId!==targetCompany)return;
     pending.push(row);
     progress.done++;

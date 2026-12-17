@@ -288,7 +288,7 @@ Deno.serve(async(req:Request)=>{
   const identityByDocument=new Map<string,any>();
   for(let page=0;page<20;page++){
    const entries=check(await database.from("gav_fs12_pdf_identity").select("document_id,company_id,drive_modified_at,kind,year,month")
-    .in("company_id",selected).eq("year",year).eq("month",month).eq("detector_version",1).order("document_id").range(page*500,page*500+499));
+    .in("company_id",selected).eq("year",year).eq("month",month).or("detector_version.eq.2,and(detector_version.eq.1,kind.neq.none)").order("document_id").range(page*500,page*500+499));
    for(const entry of entries)identityByDocument.set(entry.document_id,entry);
    if(entries.length<500)break;
   }
