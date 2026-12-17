@@ -536,8 +536,8 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     '<div class="fs12-card"><span>Competências de folha identificadas</span><strong>'+reportOk+'/'+totalMonths+'</strong></div>'+
     '<div class="fs12-card"><span>Competências FGTS identificadas</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     ''+
-    '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th>
-    <th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
+    '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th>'+
+    '<th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
     '<th>CPP empresa</th><th>RAT</th><th>CPP 13º</th><th>CPP total</th><th>Total PGDAS-D</th></tr></thead><tbody>';
    const pendingRows=[];
    for(const m of months){
