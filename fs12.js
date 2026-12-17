@@ -536,8 +536,8 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
     '<div class="fs12-card"><span>Competências de folha identificadas</span><strong>'+reportOk+'/'+totalMonths+'</strong></div>'+
     '<div class="fs12-card"><span>Competências FGTS identificadas</span><strong>'+fgtsOk+'/'+totalMonths+'</strong></div></div>'+
     ''+
-    '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th><th>Base FGTS</th>'+
-    '<th>Base INSS empresa</th><th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
+    '<div class="fs12-table"><table><thead><tr><th>Competência</th><th>Vencimentos mensais</th><th>13º integral (dez.)</th><th>Total vencimentos + 13º</th>
+    <th>FGTS mensal</th><th>FGTS 13º</th><th>FGTS total</th>'+
     '<th>CPP empresa</th><th>RAT</th><th>CPP 13º</th><th>CPP total</th><th>Total PGDAS-D</th></tr></thead><tbody>';
    const pendingRows=[];
    for(const m of months){
@@ -558,7 +558,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
      '<td title="'+esc(ex.decimo13_reason||"")+'">'+partial("TOTAL_VENCIMENTOS",v.vDoc,v.v,m.month===12?v.v13:null)+'</td>'+
-     '<td>'+money(v.bfg)+'</td><td>'+money(v.binss)+'</td>'+
+     
      '<td>'+money(v.fgtsMensal)+'</td><td>'+money(v.fgts13)+'</td><td title="'+esc(fs12FgtsNotDue(m)?"Sem FGTS a recolher na folha: base e valor calculado iguais a zero; nenhuma guia localizada.":Number.isSafeInteger(m.extraction?.fgts_totals?.fgtsEncargosCents)?"Encargos da guia: "+money(m.extraction.fgts_totals.fgtsEncargosCents)+" · Valor total do FGTS na guia emitida":"Valor total do FGTS na guia emitida")+'">'+money(v.fgtsGuide)+'</td>'+
      '<td title="'+esc([m.extraction?.cpp_darf_reason,m.extraction?.cpp_13_reason].filter(Boolean).join(" | "))+
       '">'+partial("CPP_EMPRESA",v.cppEmployer,ex.cpp_darf_totals?.cppEmpresaCents,ex.cpp_13_totals?.cppEmpresaCents)+'</td>'+
@@ -569,7 +569,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
       (calculated.status==="ok"?money(calculated.cents):calculated.status==="missing"?'Pendente<small class="fs12-pending-inline" title="'+esc(shortReason(blocked)||"Confira os campos da fórmula")+'">'+esc(blocked.length?blocked[0].label+(blocked.length>1?" +"+(blocked.length-1):""):"Ver motivos")+'</small>':'Revisar<small class="fs12-pending-inline">'+esc(calculated.error||"Fórmula inválida")+'</small>')+'</td></tr>';
    }
    html+='<tr class="fs12-total"><td title="Total dos 12 meses"><span>TOTAL</span><span>12 MESES</span></td>';
-   for(const key of ["v","v13","vDoc","bfg","binss","fgtsMensal","fgts13","fgtsGuide",
+   for(const key of ["v","v13","vDoc","fgtsMensal","fgts13","fgtsGuide",
     "cppEmployer","cppRat","cpp13","cppTotal"]){
     const a=aggregate(key);html+='<td title="'+a.count+'/12 competências com valor extraído">'+
      (a.count?money(a.sum):"—")+(a.count<12?' <small>('+a.count+'/12)</small>':'')+'</td>';
@@ -868,7 +868,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      cppTotal:sumKnown(ex.cpp_darf_totals?.cppTotalCents,annual?.cppTotalCents)},
     issues,blockers:blocked.map(issue=>issue.key),error:calc.status==="error"?calc.error:""};
   });
-  const totals=Object.fromEntries(["v","v13","vDoc","bfg","binss","fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(key=>[key,aggregate(key)]));
+  const totals=Object.fromEntries(["v","v13","vDoc","fgtsMensal","fgts13","fgtsGuide","cppEmployer","cppRat","cpp13","cppTotal"].map(key=>[key,aggregate(key)]));
   const valid=rows.filter(row=>row.inFactorR!==false&&Number.isSafeInteger(row.values.pgdas));
   totals.pgdas={count:valid.length,sum:valid.reduce((sum,row)=>sum+row.values.pgdas,0)};
   const office=offices().find(o=>o.id===(detail.company?.officeId||c.officeId||officeId));
