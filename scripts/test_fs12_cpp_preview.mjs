@@ -81,9 +81,9 @@ assert.ok(!html.includes("<th>FS12 final</th>"),
 const table=html.match(/<table>[\s\S]*?<\/table>/)?.[0];
 assert.ok(table,"Tabela de 12 competências renderizada");
 const thead=table.match(/<thead>[\s\S]*?<\/thead>/)?.[0]||"";
-assert.equal((thead.match(/<th>/g)||[]).length,14,"Tabela deve ter 14 colunas");
+assert.equal((thead.match(/<th>/g)||[]).length,12,"Tabela deve ter 12 colunas");
 for(const heading of ["Competência","Vencimentos mensais","13º integral (dez.)",
- "Total vencimentos + 13º","Base FGTS","Base INSS empresa",
+ "Total vencimentos + 13º",
  "FGTS mensal","FGTS 13º","FGTS total","CPP empresa","RAT","CPP 13º","CPP total",
  "Total PGDAS-D"]){
  assert.ok(thead.includes("<th>"+heading+"</th>"),"Coluna exigida: "+heading);
@@ -92,8 +92,8 @@ for(const removed of ["INSS (base dos recibos)","FGTS calculado",
  "Conferência FGTS","FS12 final","FGTS mensal na guia"]){
  assert.ok(!thead.includes(removed),"Coluna removida da tabela: "+removed);
 }
-assert.equal((november.match(/<td\b/g)||[]).length,14,"Novembro alinhado aos cabeçalhos");
-assert.equal((december.match(/<td\b/g)||[]).length,14,"Dezembro alinhado aos cabeçalhos");
+assert.equal((november.match(/<td\b/g)||[]).length,12,"Novembro alinhado aos cabeçalhos");
+assert.equal((december.match(/<td\b/g)||[]).length,12,"Dezembro alinhado aos cabeçalhos");
 const total=table.match(/<tr class="fs12-total">[\s\S]*?<\/tr>/)?.[0];
 assert.equal((total?.match(/<td\b/g)||[]).length,14,"Total alinhado aos cabeçalhos");
 assert.ok(november.includes("1.290,00"),"PGDAS padrão: 1000 + 80 FGTS + 210 CPP");
