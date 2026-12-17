@@ -463,7 +463,8 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
   const sum=(field)=>monthlyCpp?.[field]!==null&&monthlyCpp?.[field]!==undefined&&
     annualCpp?.[field]!==null&&annualCpp?.[field]!==undefined?
     monthlyCpp[field]+annualCpp[field]:null;
-  return {v:monthlySalary,v13:annualSalary,
+  const manual=m.manualValues||{};
+  const base={v:monthlySalary,v13:annualSalary,
    vDoc:monthlySalary!==null&&annualSalary!==null?monthlySalary+annualSalary:null,
    bfg:ex.report_totals?.baseFgtsCents??null,
    binss:ex.report_totals?.baseInssEmpCents??null,
@@ -474,6 +475,10 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    fgts13:fgtsNotDue?0:ex.fgts_detail_status==="VERIFIED"?ex.fgts_detail_totals?.fgts13GuiaCents??null:null,
    cppEmployer:sum("cppEmpresaCents"),cppRat:sum("cppRatCents"),cppTotal:sum("cppTotalCents"),
    cpp13:december?annualCpp?.cppTotalCents??null:0};
+  for(const [field,value] of Object.entries(manual))if(Object.hasOwn(base,field)&&Number.isSafeInteger(value))base[field]=value;
+  if(Number.isSafeInteger(manual.v)||Number.isSafeInteger(manual.v13))base.vDoc=base.v!==null&&base.v13!==null?base.v+base.v13:null;
+  if(Number.isSafeInteger(manual.cppEmployer)||Number.isSafeInteger(manual.cppRat)||Number.isSafeInteger(manual.cpp13))base.cppTotal=[base.cppEmployer,base.cppRat].every(Number.isSafeInteger)?base.cppEmployer+base.cppRat:null;
+  return base;
  };
  function aggregate(key){
   const present=factorMonths().map(m=>candidates(m)[key]).filter(Number.isSafeInteger);
@@ -548,7 +553,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
      calculated.status==="error"?calculated.error:"Total da fórmula configurada";
     const partial=(field,total,...known)=>total!==null?money(total):known.some(Number.isSafeInteger)?money(known.filter(Number.isSafeInteger).reduce((a,b)=>a+b,0))+'<small class="fs12-pending-inline" title="'+esc(partialLabel(field)||"composição incompleta")+'">Parcial</small>':"—";
     const ex=m.extraction||{};
-    html+='<tr><td><strong>'+comp(m)+'</strong>'+(m.inFactorR===false?'<small class="fs12-no-movement" title="Mês adicional de consulta, excluído da soma do Fator R">Consulta</small>':'')+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':m.annualNoMovement===true?'<small class="fs12-no-movement" title="Sem movimento apenas no 13º; folha mensal preservada">13º sem mov.</small>':'')+'</td>'+
+    html+='<tr><td><strong>'+comp(m)+'</strong>'+(context().admin===true&&!preview()?'<button type="button" class="btn btn-line btn-small" data-fs-edit="'+m.year+'-'+m.month+'" style="display:block;margin-top:4px;padding:3px 5px">Editar</button>':'')+(m.inFactorR===false?'<small class="fs12-no-movement" title="Mês adicional de consulta, excluído da soma do Fator R">Consulta</small>':'')+(m.noMovement===true?'<small class="fs12-no-movement" title="Sem movimento informado no controle de processamento">Sem mov.</small>':m.annualNoMovement===true?'<small class="fs12-no-movement" title="Sem movimento apenas no 13º; folha mensal preservada">13º sem mov.</small>':'')+'</td>'+
      '<td title="'+esc(m.extraction?.report_reason||"")+'">'+money(v.v)+'</td>'+
      '<td title="'+esc(m.extraction?.decimo13_reason||"13º anual")+
       '">'+(m.month===12?money(v.v13):"—")+'</td>'+
@@ -615,6 +620,31 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    else selected.delete(chk.dataset.fsPart);
    formulaDraft=FORMULA_FIELDS.filter(f=>selected.has(f.key)).map(f=>f.key).join(" + ");
    formulaError="";refresh();
+  }));
+  root.querySelectorAll("[data-fs-edit]").forEach(btn=>btn.addEventListener("click",async()=>{
+   if(context().admin!==true||preview()||loading||!detail)return;
+   const [year,month]=btn.dataset.fsEdit.split("-").map(Number);
+   const m=detail.months.find(x=>x.year===year&&x.month===month);if(!m)return;
+   const fields={v:"Vencimentos",v13:"13º",bfg:"Base FGTS",binss:"Base INSS",fgtsGuide:"FGTS guia",fgtsMensal:"FGTS mensal",fgts13:"FGTS 13º",cppEmployer:"CPP Empresa",cppRat:"RAT",cpp13:"CPP 13º"};
+   const field=window.prompt("Campo para editar em "+month+"/"+year+":\\n"+Object.entries(fields).map(([k,v])=>k+" = "+v).join("\\n"),"cppEmployer");
+   if(field===null)return;
+   const key=field.trim();if(!Object.hasOwn(fields,key)){toast("Campo inválido.");return;}
+   const current=m.manualValues?.[key]??candidates(m)[key];
+   const raw=window.prompt(fields[key]+" (R$) — deixe vazio para retirar ajuste manual:",current===null?"":(current/100).toFixed(2).replace(".",","));
+   if(raw===null)return;
+   const values={...(m.manualValues||{})};
+   if(!raw.trim())delete values[key];
+   else{
+    const clean=raw.trim().replace(/\\s/g,"").replace(/\\./g,"").replace(",",".");
+    if(!/^\\d+(?:\\.\\d{1,2})?$/.test(clean)){toast("Informe valor válido em reais.");return;}
+    values[key]=Math.round(Number(clean)*100);
+   }
+   loading=true;refresh();
+   try{
+    await invoke("gav-fs12","saveManualValues",{pa,companyId,year,month,values});
+    detail=await invoke("gav-fs12","company",{pa,companyId});
+    toast("Valor manual salvo.");
+   }catch(e){toast(String(e?.message||e));}finally{loading=false;refresh();}
   }));
   root.querySelectorAll("[data-fs]").forEach(btn=>btn.addEventListener("click",()=>{
    const action=btn.dataset.fs;
