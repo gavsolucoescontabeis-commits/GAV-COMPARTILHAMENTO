@@ -630,14 +630,20 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(field===null)return;
    const key=field.trim();if(!Object.hasOwn(fields,key)){toast("Campo inválido.");return;}
    const current=m.manualValues?.[key]??candidates(m)[key];
-   const raw=window.prompt(fields[key]+" (R$) — deixe vazio para retirar ajuste manual:",current===null?"":(current/100).toFixed(2).replace(".",","));
+   const raw=window.prompt(fields[key]+" (R$; aceita fórmulas como 1105,40+324,20) — vazio retira ajuste:",current===null?"":(current/100).toFixed(2).replace(".",","));
    if(raw===null)return;
    const values={...(m.manualValues||{})};
    if(!raw.trim())delete values[key];
    else{
-    const clean=raw.trim().replace(/\\s/g,"").replace(/\\./g,"").replace(",",".");
-    if(!/^\\d+(?:\\.\\d{1,2})?$/.test(clean)){toast("Informe valor válido em reais.");return;}
-    values[key]=Math.round(Number(clean)*100);
+    const expr=raw.replace(/\\s/g,"").replace(/(\\d{1,3}(?:\\.\\d{3})+)(?=[,+*/()\\-]|$)/g,x=>x.replace(/\\./g,"")).replace(/,/g,".");
+    const tokens=expr.match(/\\d+(?:\\.\\d+)?|[()+*/-]/g)||[];
+    if(!tokens.length||tokens.join("")!==expr||tokens.length>80){toast("Fórmula inválida.");return;}
+    let pos=0;
+    const atom=()=>{const t=tokens[pos++];if(t==="("){const v=add();if(tokens[pos++]!==")")throw Error("Parênteses inválidos");return v;}if(t==="-")return -atom();if(t==="+")return atom();if(!/^\\d+(?:\\.\\d+)?$/.test(t||""))throw Error("Número inválido");return Number(t);};
+    const mul=()=>{let v=atom();while(tokens[pos]==="*"||tokens[pos]==="/"){const op=tokens[pos++],b=atom();v=op==="*"?v*b:v/b;}return v;};
+    const add=()=>{let v=mul();while(tokens[pos]==="+"||tokens[pos]==="-"){const op=tokens[pos++],b=mul();v=op==="+"?v+b:v-b;}return v;};
+    let result;try{result=add();if(pos!==tokens.length||!Number.isFinite(result)||result<0||result>9999999999.99)throw Error("Resultado inválido");}catch(e){toast("Fórmula inválida: "+String(e.message||e));return;}
+    values[key]=Math.round(result*100);
    }
    loading=true;refresh();
    try{
