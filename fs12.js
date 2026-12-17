@@ -626,25 +626,35 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    const [year,month]=btn.dataset.fsEdit.split("-").map(Number);
    const m=detail.months.find(x=>x.year===year&&x.month===month);if(!m)return;
    const fields={v:"Vencimentos — total de proventos da folha",v13:"13º — total bruto da folha anual",bfg:"Base FGTS — relatório da folha",binss:"Base INSS — relatório da folha",fgtsGuide:"FGTS guia — total da guia FGTS Digital",fgtsMensal:"FGTS mensal — parcela mensal da guia",fgts13:"FGTS 13º — parcela do décimo terceiro",cppEmployer:"CPP Empresa — DCTFWeb: códigos 1138-01 + 1138-04 (e demais subcódigos 1138 pertinentes)",cppRat:"RAT/GILRAT — DCTFWeb: código 1646-01",cpp13:"CPP 13º — DCTFWeb anual: 1138 (CPP) + 1646 (RAT), conforme demonstrativo"};
-   const field=window.prompt("Campo para editar em "+month+"/"+year+":\n"+Object.entries(fields).map(([k,v])=>k+" = "+v).join("\n"),"cppEmployer");
-   if(field===null)return;
-   const key=field.trim();if(!Object.hasOwn(fields,key)){toast("Campo inválido.");return;}
-   const current=m.manualValues?.[key]??candidates(m)[key];
-   const raw=window.prompt(fields[key]+" (R$; aceita fórmulas como 1105,40+324,20) — vazio retira ajuste:",current===null?"":(current/100).toFixed(2).replace(".",","));
-   if(raw===null)return;
    const values={...(m.manualValues||{})};
-   if(!raw.trim())delete values[key];
-   else{
+   const current=candidates(m);
+   const allKeys=["v","bfg","binss","fgtsGuide","fgtsMensal","fgts13","cppEmployer","cppRat","v13","cpp13"];
+   let keysToEdit=allKeys.filter(k=>current[k]===null||current[k]===undefined);
+   if(month===11||month===12){
+    const annual=window.confirm("Competência "+month+"/"+year+": deseja preencher também os campos do 13º salário?");
+    keysToEdit=keysToEdit.filter(k=>!["v13","fgts13","cpp13"].includes(k));
+    if(annual)keysToEdit.push(...["v13","fgts13","cpp13"].filter(k=>current[k]===null||current[k]===undefined));
+   }else keysToEdit=keysToEdit.filter(k=>!["v13","fgts13","cpp13"].includes(k));
+   if(!keysToEdit.length){toast("Nenhum campo sem valor nesta competência.");return;}
+   const parseFormula=(raw)=>{
     const expr=raw.replace(/\s/g,"").replace(/(\d{1,3}(?:\.\d{3})+)(?=[,+*/()\-]|$)/g,x=>x.replace(/\./g,"")).replace(/,/g,".");
     const tokens=expr.match(/\d+(?:\.\d+)?|[()+*/-]/g)||[];
-    if(!tokens.length||tokens.join("")!==expr||tokens.length>80){toast("Fórmula inválida.");return;}
+    if(!tokens.length||tokens.join("")!==expr||tokens.length>80)throw Error("Fórmula inválida");
     let pos=0;
     const atom=()=>{const t=tokens[pos++];if(t==="("){const v=add();if(tokens[pos++]!==")")throw Error("Parênteses inválidos");return v;}if(t==="-")return -atom();if(t==="+")return atom();if(!/^\d+(?:\.\d+)?$/.test(t||""))throw Error("Número inválido");return Number(t);};
     const mul=()=>{let v=atom();while(tokens[pos]==="*"||tokens[pos]==="/"){const op=tokens[pos++],b=atom();v=op==="*"?v*b:v/b;}return v;};
     const add=()=>{let v=mul();while(tokens[pos]==="+"||tokens[pos]==="-"){const op=tokens[pos++],b=mul();v=op==="+"?v+b:v-b;}return v;};
-    let result;try{result=add();if(pos!==tokens.length||!Number.isFinite(result)||result<0||result>9999999999.99)throw Error("Resultado inválido");}catch(e){toast("Fórmula inválida: "+String(e.message||e));return;}
-    values[key]=Math.round(result*100);
+    const result=add();if(pos!==tokens.length||!Number.isFinite(result)||result<0||result>9999999999.99)throw Error("Resultado inválido");
+    return Math.round(result*100);
+   };
+   let changed=false;
+   for(const key of keysToEdit){
+    let raw=window.prompt(fields[key]+"\n"+month+"/"+year+" — informe valor ou fórmula (ex.: 1105,40+324,20).\nDeixe vazio para pular; Cancelar encerra o preenchimento.", "");
+    if(raw===null)break;
+    if(!raw.trim())continue;
+    try{values[key]=parseFormula(raw);changed=true;}catch(e){toast(String(e.message||e));}
    }
+   if(!changed)return;
    loading=true;refresh();
    try{
     await invoke("gav-fs12","saveManualValues",{pa,companyId,year,month,values});
