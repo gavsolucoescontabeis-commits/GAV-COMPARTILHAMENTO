@@ -626,7 +626,7 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    const [year,month]=btn.dataset.fsEdit.split("-").map(Number);
    const m=detail.months.find(x=>x.year===year&&x.month===month);if(!m)return;
    const fields={v:"Vencimentos — total de proventos da folha",v13:"13º — total bruto da folha anual",bfg:"Base FGTS — relatório da folha",binss:"Base INSS — relatório da folha",fgtsGuide:"FGTS guia — total da guia FGTS Digital",fgtsMensal:"FGTS mensal — parcela mensal da guia",fgts13:"FGTS 13º — parcela do décimo terceiro",cppEmployer:"CPP Empresa — DCTFWeb: códigos 1138-01 + 1138-04 (e demais subcódigos 1138 pertinentes)",cppRat:"RAT/GILRAT — DCTFWeb: código 1646-01",cpp13:"CPP 13º — DCTFWeb anual: 1138 (CPP) + 1646 (RAT), conforme demonstrativo"};
-   const field=window.prompt("Campo para editar em "+month+"/"+year+":\\n"+Object.entries(fields).map(([k,v])=>k+" = "+v).join("\\n"),"cppEmployer");
+   const field=window.prompt("Campo para editar em "+month+"/"+year+":\n"+Object.entries(fields).map(([k,v])=>k+" = "+v).join("\n"),"cppEmployer");
    if(field===null)return;
    const key=field.trim();if(!Object.hasOwn(fields,key)){toast("Campo inválido.");return;}
    const current=m.manualValues?.[key]??candidates(m)[key];
@@ -635,11 +635,11 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    const values={...(m.manualValues||{})};
    if(!raw.trim())delete values[key];
    else{
-    const expr=raw.replace(/\\s/g,"").replace(/(\\d{1,3}(?:\\.\\d{3})+)(?=[,+*/()\\-]|$)/g,x=>x.replace(/\\./g,"")).replace(/,/g,".");
-    const tokens=expr.match(/\\d+(?:\\.\\d+)?|[()+*/-]/g)||[];
+    const expr=raw.replace(/\s/g,"").replace(/(\d{1,3}(?:\.\d{3})+)(?=[,+*/()\-]|$)/g,x=>x.replace(/\./g,"")).replace(/,/g,".");
+    const tokens=expr.match(/\d+(?:\.\d+)?|[()+*/-]/g)||[];
     if(!tokens.length||tokens.join("")!==expr||tokens.length>80){toast("Fórmula inválida.");return;}
     let pos=0;
-    const atom=()=>{const t=tokens[pos++];if(t==="("){const v=add();if(tokens[pos++]!==")")throw Error("Parênteses inválidos");return v;}if(t==="-")return -atom();if(t==="+")return atom();if(!/^\\d+(?:\\.\\d+)?$/.test(t||""))throw Error("Número inválido");return Number(t);};
+    const atom=()=>{const t=tokens[pos++];if(t==="("){const v=add();if(tokens[pos++]!==")")throw Error("Parênteses inválidos");return v;}if(t==="-")return -atom();if(t==="+")return atom();if(!/^\d+(?:\.\d+)?$/.test(t||""))throw Error("Número inválido");return Number(t);};
     const mul=()=>{let v=atom();while(tokens[pos]==="*"||tokens[pos]==="/"){const op=tokens[pos++],b=atom();v=op==="*"?v*b:v/b;}return v;};
     const add=()=>{let v=mul();while(tokens[pos]==="+"||tokens[pos]==="-"){const op=tokens[pos++],b=mul();v=op==="+"?v+b:v-b;}return v;};
     let result;try{result=add();if(pos!==tokens.length||!Number.isFinite(result)||result<0||result>9999999999.99)throw Error("Resultado inválido");}catch(e){toast("Fórmula inválida: "+String(e.message||e));return;}
