@@ -340,6 +340,8 @@ Deno.serve(async(req:Request)=>{
     list.sort((a:any,b:any)=>Number(!!b.retified)-Number(!!a.retified)||Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(b.name)))-Number(/\b(?:2\s*A?\s*PARC(?:ELA)?|SEGUNDA PARCELA)\b/.test(normalize(a.name)))||String(b.modifiedAt||"").localeCompare(String(a.modifiedAt||"")));
    }
    const saved=checked(await db.from("gav_fs12_monthly").select("*").eq("company_id",companyId).in("year",years));
+   const manualRows=checked(await db.from("gav_fs12_manual_values").select("year,month,values_cents").eq("company_id",companyId).in("year",years));
+   const manualMap=new Map(manualRows.map((r:any)=>[r.year+"-"+String(r.month).padStart(2,"0"),r.values_cents]));
    const extracts=checked(await db.from("gav_fs12_extractions").select("*").eq("company_id",companyId).in("year",relevant.length?activityYears:years));
    const classifiedActivity=allForActivity.map((d:any)=>({...d,contentKind:identityMatches(d,identities)}));
    const inactivity=fs12Inactivity(months,relevant,classifiedActivity,extracts);
@@ -352,9 +354,25 @@ Deno.serve(async(req:Request)=>{
    const formula=automated?null:checked(await db.from("gav_fs12_formulas").select("expression")
     .eq("user_id",user.id).eq("company_id",companyId).eq("pa",pa).maybeSingle());
    return reply({pa,company:{id:company.id,legalName:company.legal_name,cnpj:company.cnpj,officeId:company.office_id},
-    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null,noMovement:inactivity.has(p.key),noMovementSince:inactivity.get(p.key)||null,annualNoMovement:annualNoMovement(p)})),
+    months:monthRecords(saved,months).map((p:any)=>({...p,documents:manifest[p.key],extraction:extracted.get(p.key)||null,manualValues:manualMap.get(p.key)||{},noMovement:inactivity.has(p.key),noMovementSince:inactivity.get(p.key)||null,annualNoMovement:annualNoMovement(p)})),
     totalCents:totalCents(saved,months),formula:formula?.expression||null,
     note:"Os valores extraídos automaticamente não são cálculos FS12 aprovados e não comprovam pagamento."});
+  }
+  if(action==="saveManualValues"){
+   if(!access.isAdmin||automated||body.previewCompanyId)deny("Somente administrador GAV.",403);
+   const year=Number(body.year),month=Number(body.month),values=body.values;
+   const key=year+"-"+String(month).padStart(2,"0");
+   if(!keys.has(key)||!values||typeof values!=="object"||Array.isArray(values))deny("Competência ou valores inválidos.",400);
+   const fields=new Set(["v","v13","bfg","binss","fgtsGuide","fgtsMensal","fgts13","cppEmployer","cppRat","cpp13"]);
+   const clean:Record<string,number>={};
+   for(const [k,v] of Object.entries(values)){
+    if(!fields.has(k)||!Number.isSafeInteger(v)||Number(v)<0||Number(v)>999999999999)deny("Valor manual inválido.",400);
+    clean[k]=Number(v);
+   }
+   checked(await db.from("gav_fs12_manual_values").upsert({
+    company_id:companyId,year,month,values_cents:clean,updated_by:user.id,updated_at:new Date().toISOString()
+   },{onConflict:"company_id,year,month"}).select("company_id").single());
+   return reply({ok:true});
   }
   if(action==="saveFormula"){
    // A autorização da empresa é feita ANTES da seleção da ação, inclusive
