@@ -677,7 +677,13 @@ export function createFs12({invoke,esc,context,refresh,toast,now=()=>new Date()}
    if(token===jobToken)error="Não foi possível atualizar os documentos: "+(e?.message||"falha desconhecida");
    return;
   }finally{if(token===jobToken){loading=false;refresh();}}
-  if(token===jobToken)await extractMissing(token,force,force?null:plan);
+  if(token===jobToken){
+   // Reavaliar pendências após sincronizar: o índice pode trazer documentos
+   // que não existiam na visão anterior e a extração salva pode estar obsoleta.
+   const refreshedPlan=new Map((detail?.months||[]).map(m=>[key(m),fs12PendingGroups(m)])
+    .filter(([,groups])=>groups.length));
+   await extractMissing(token,force,force?null:refreshedPlan);
+  }
  }
  function stale(m,type){return fs12GroupStale(m,type,context().admin===true);}
  async function pdfLib(){
