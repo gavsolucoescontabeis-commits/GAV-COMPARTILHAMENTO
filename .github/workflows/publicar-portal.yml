@@ -50,7 +50,7 @@ jobs:
       - name: Preparar somente arquivos públicos
         run: |
           mkdir -p _site
-          cp index.html portal.js portal-office-access.js fs12.js fs12-extract.js fs12-formula.js portal-push.js portal-processing.js allocations.js portal-ui.css manifest.webmanifest sw.js version.json _site/
+          cp index.html sobre.html privacidade.html termos.html portal.js portal-office-access.js fs12.js fs12-extract.js fs12-formula.js portal-push.js portal-processing.js allocations.js portal-ui.css manifest.webmanifest sw.js version.json _site/
           cp -R assets _site/assets
           python scripts/build_gav_icons.py _site
           touch _site/.nojekyll
@@ -68,6 +68,12 @@ jobs:
               html_version.group(1) == js_version.group(1) == release.get("version")
           ):
               raise SystemExit("Versões diferentes entre index.html, portal.js e version.json")
+          for filename in ("sobre.html", "privacidade.html", "termos.html"):
+              public_page = Path("_site", filename).read_text(encoding="utf-8")
+              if '<html lang="pt-BR">' not in public_page or '<script' in public_page or 'href="./privacidade.html"' not in public_page:
+                  raise SystemExit(f"Página pública inválida: {filename}")
+          if not all(f'href="./{name}.html"' in js for name in ("sobre", "privacidade", "termos")):
+              raise SystemExit("Links legais ausentes no portal")
           print("GAV Compartilhamento v" + html_version.group(1))
           PY
       - name: Enviar arquivos do site
